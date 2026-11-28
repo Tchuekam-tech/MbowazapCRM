@@ -24,6 +24,7 @@ export type KnowledgeSourceType =
 
 export type JarvisActionType =
   | 'send_whatsapp_followup'
+  | 'launch_outreach_campaign'
   | 'create_or_advance_deal'
   | 'tag_contact'
   | 'enroll_drip'
@@ -31,6 +32,80 @@ export type JarvisActionType =
   | 'recompute_lead_scores'
   | 'create_team_alert'
   | 'escalate_conversation';
+
+export type JarvisCampaignStatus =
+  | 'draft'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'cancelled'
+  | 'failed';
+
+export type JarvisCampaignRecipientStatus =
+  | 'pending'
+  | 'sending'
+  | 'sent'
+  | 'delivered'
+  | 'read'
+  | 'replied'
+  | 'failed'
+  | 'skipped';
+
+export interface JarvisCampaignSkippedContact {
+  name: string;
+  rawPhone: string;
+  reason: string;
+}
+
+export interface JarvisCampaignRecipientRecord {
+  id: string;
+  campaign_id: string;
+  account_id: string;
+  contact_id: string | null;
+  conversation_id: string | null;
+  recipient_name: string;
+  phone: string;
+  company: string | null;
+  rendered_message: string | null;
+  position: number;
+  status: JarvisCampaignRecipientStatus;
+  whatsapp_message_id: string | null;
+  error_message: string | null;
+  sent_at: string | null;
+  replied_at: string | null;
+  created_at: string;
+}
+
+export interface JarvisCampaignRecord {
+  id: string;
+  account_id: string;
+  created_by: string | null;
+  name: string;
+  status: JarvisCampaignStatus;
+  message_template: string;
+  min_delay_seconds: number;
+  max_delay_seconds: number;
+  simulate_typing: boolean;
+  respect_quiet_hours: boolean;
+  total_recipients: number;
+  sent_count: number;
+  failed_count: number;
+  replied_count: number;
+  skipped_invalid_count: number;
+  skipped_details: JarvisCampaignSkippedContact[];
+  next_send_at: string | null;
+  last_sent_at: string | null;
+  started_at: string | null;
+  paused_at: string | null;
+  completed_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  pending_count?: number;
+  sample_preview?: string;
+  next_recipient_name?: string | null;
+  recent_recipients?: JarvisCampaignRecipientRecord[];
+}
 
 export type JarvisActionStatus =
   | 'pending_approval'
@@ -297,6 +372,7 @@ export interface JarvisOverviewPayload {
   recentActions: JarvisActionRecord[];
   knowledgeDocs: KnowledgeDocumentItem[];
   chatMessages: JarvisChatMessage[];
+  campaigns?: JarvisCampaignRecord[];
   todayStats: {
     actionsExecutedToday: number;
     proactiveMessagesToday: number;

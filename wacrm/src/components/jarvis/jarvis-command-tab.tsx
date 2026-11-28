@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import {
   Activity,
@@ -8,21 +9,30 @@ import {
   CheckCircle2,
   Loader2,
   MessageSquare,
+  Pause,
   Play,
+  Radio,
   Send,
   Sparkles,
+  Square,
   Trash2,
   AlertTriangle,
   Globe,
   BookOpen,
   DollarSign,
   Users,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  Save,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import type {
   JarvisActionRecord,
+  JarvisCampaignRecord,
   JarvisChatMessage,
   JarvisOverviewPayload,
 } from '@/types/jarvis';
@@ -40,6 +50,33 @@ const QUICK_PROMPTS = [
   'How ready is our Knowledge Base and Buffer omnichannel bridge?',
 ];
 
+const CAMPAIGN_STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  running: {
+    label: 'SENDING LIVE',
+    className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  paused: {
+    label: 'PAUSED',
+    className: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
+  draft: {
+    label: 'READY TO LAUNCH',
+    className: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+  },
+  completed: {
+    label: 'COMPLETED',
+    className: 'border-primary/40 bg-primary/15 text-primary',
+  },
+  cancelled: {
+    label: 'CANCELLED',
+    className: 'border-border bg-muted text-muted-foreground',
+  },
+  failed: {
+    label: 'FAILED',
+    className: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+};
+
 export function JarvisCommandTab({
   data,
   onRefresh,
@@ -48,12 +85,50 @@ export function JarvisCommandTab({
   const [runningCycle, setRunningCycle] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
-  const [messages, setMessages] = useState<JarvisChatMessage[]>(data.chatMessages);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [localMessagesState, setLocalMessagesState] = useState<{
+    base: JarvisChatMessage[];
+    items: JarvisChatMessage[];
+  }>({ base: data.chatMessages, items: data.chatMessages });
+  const [liveCampaignsState, setLiveCampaignsState] = useState<{
+    base: JarvisCampaignRecord[] | undefined;
+    items: JarvisCampaignRecord[];
+  }>({ base: data.campaigns, items: data.campaigns ?? [] });
+  const [campaignBusyId, setCampaignBusyId] = useState<string | null>(null);
+  const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
+  const [draftTemplates, setDraftTemplates] = useState<Record<string, string>>({});
+  const [draftMaxDelay, setDraftMaxDelay] = useState<Record<string, number>>({});
+  const [nowTickMs, setNowTickMs] = useState<number>(0);
 
-  useEffect(() => {
-    setMessages(data.chatMessages);
-  }, [data.chatMessages]);
+  const messages =
+    localMessagesState.base === data.chatMessages
+      ? localMessagesState.items
+      : data.chatMessages;
+  const campaigns = useMemo(
+    () =>
+      liveCampaignsState.base === data.campaigns
+        ? liveCampaignsState.items
+        : (data.campaigns ?? []),
+    [liveCampaignsState, data.campaigns]
+  );
+
+  const setMessages = (
+    updater: JarvisChatMessage[] | ((prev: JarvisChatMessage[]) => JarvisChatMessage[])
+  ) => {
+    setLocalMessagesState((prev) => {
+      const current = prev.base === data.chatMessages ? prev.items : data.chatMessages;
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { base: data.chatMessages, items: next };
+    });
+  };
+
+  const setCampaigns = (next: JarvisCampaignRecord[]) => {
+    setLiveCampaignsState({ base: data.campaigns, items: next });
+  };
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pollInFlightRef = useRef(false);
+  const prevRunningIdsRef = useRef<Set<string>>(new Set());
+  const tempIdCounterRef = useRef(0);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -61,8 +136,122 @@ export function JarvisCommandTab({
     }
   }, [messages, sendingChat]);
 
+  const hasRunningCampaign = campaigns.some((c) => c.status === 'running');
+
+  // Smooth 1s local clock tick for "Next message in Xs" countdown when a campaign is running
+  useEffect(() => {
+    if (!hasRunningCampaign) return;
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasRunningCampaign]);
+
+  // Live poll + due-step tick every 3.5s whenever an outreach campaign is running
+  useEffect(() => {
+    for (const c of campaigns) {
+      if (c.status === 'running') prevRunningIdsRef.current.add(c.id);
+    }
+    if (!hasRunningCampaign) return;
+
+    const timer = setInterval(async () => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      try {
+        const res = await fetch('/api/jarvis/campaigns?tick=1', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = (await res.json().catch(() => null)) as {
+          campaigns?: JarvisCampaignRecord[];
+        } | null;
+        if (json?.campaigns) {
+          setLiveCampaignsState({ base: data.campaigns, items: json.campaigns });
+          for (const updated of json.campaigns) {
+            if (
+              updated.status === 'completed' &&
+              prevRunningIdsRef.current.has(updated.id)
+            ) {
+              prevRunningIdsRef.current.delete(updated.id);
+              toast.success(
+                `Campaign "${updated.name}" completed! ${updated.sent_count}/${updated.total_recipients} messages delivered.`
+              );
+              void onRefresh();
+            } else if (
+              updated.status === 'paused' &&
+              updated.last_error &&
+              prevRunningIdsRef.current.has(updated.id)
+            ) {
+              prevRunningIdsRef.current.delete(updated.id);
+              toast.error(`Campaign paused: ${updated.last_error}`);
+            }
+          }
+        }
+      } catch {
+        // Ignore transient network hiccups
+      } finally {
+        pollInFlightRef.current = false;
+      }
+    }, 3500);
+
+    return () => clearInterval(timer);
+  }, [hasRunningCampaign, campaigns, data.campaigns, onRefresh]);
+
   const { ecosystem, config, recentRuns, todayStats } = data;
   const latestRun = recentRuns[0] ?? null;
+
+  const handleCampaignControl = async (
+    campaign: JarvisCampaignRecord,
+    action?: 'start' | 'resume' | 'pause' | 'cancel',
+    saveTemplateEdits = false
+  ) => {
+    setCampaignBusyId(campaign.id);
+    try {
+      const payload: Record<string, unknown> = {
+        campaignId: campaign.id,
+      };
+      if (action) payload.action = action;
+      if (saveTemplateEdits) {
+        if (draftTemplates[campaign.id] !== undefined) {
+          payload.messageTemplate = draftTemplates[campaign.id];
+          payload.personalizeWithName = false; // Keep exact user-edited text
+        }
+        if (draftMaxDelay[campaign.id] !== undefined) {
+          const maxS = Math.max(2, Number(draftMaxDelay[campaign.id]) || 20);
+          payload.maxDelaySeconds = maxS;
+          payload.minDelaySeconds = Math.min(campaign.min_delay_seconds, Math.max(1, Math.floor(maxS * 0.3)));
+        }
+      }
+
+      const res = await fetch('/api/jarvis/campaigns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Campaign update failed');
+        return;
+      }
+      if (Array.isArray(json.campaigns)) {
+        setCampaigns(json.campaigns as JarvisCampaignRecord[]);
+      }
+      if (action === 'start' || action === 'resume') {
+        if (json.campaign?.status === 'paused' && json.campaign?.last_error) {
+          toast.error(`Campaign paused: ${json.campaign.last_error}`);
+        } else {
+          toast.success(`Campaign is now sending live!`);
+        }
+      } else if (action === 'pause') {
+        toast.info('Campaign paused');
+      } else if (action === 'cancel') {
+        toast.info('Campaign cancelled');
+      } else if (saveTemplateEdits) {
+        toast.success('Campaign template & pacing updated');
+      }
+      await onRefresh();
+    } catch {
+      toast.error('Network error updating campaign');
+    } finally {
+      setCampaignBusyId(null);
+    }
+  };
 
   const handleRunCycle = async () => {
     setRunningCycle(true);
@@ -92,14 +281,14 @@ export function JarvisCommandTab({
     setSendingChat(true);
 
     const optimistic: JarvisChatMessage = {
-      id: `temp-${Date.now()}`,
+      id: `temp-${++tempIdCounterRef.current}`,
       account_id: config.account_id,
       user_id: null,
       role: 'user',
       content: text,
       proposed_action_ids: [],
       metadata: {},
-      created_at: new Date().toISOString(),
+      created_at: '',
     };
     setMessages((prev) => [...prev, optimistic]);
 
@@ -121,9 +310,14 @@ export function JarvisCommandTab({
         json.userMessage as JarvisChatMessage,
         json.assistantMessage as JarvisChatMessage,
       ]);
+      if (Array.isArray(json.campaigns)) {
+        setCampaigns(json.campaigns as JarvisCampaignRecord[]);
+      }
       const queued = (json.proposedActions ?? []) as JarvisActionRecord[];
       if (queued.length > 0) {
         toast.success(`${config.agent_name} queued ${queued.length} action(s) for approval`);
+      }
+      if (queued.length > 0 || Array.isArray(json.campaigns)) {
         await onRefresh();
       }
     } catch {
@@ -196,6 +390,10 @@ export function JarvisCommandTab({
       : ecosystem.healthScore >= 50
         ? 'text-amber-400'
         : 'text-rose-400';
+
+  const visibleCampaigns = campaigns
+    .filter((c) => c.status !== 'cancelled')
+    .slice(0, 3);
 
   return (
     <div className="space-y-5">
@@ -281,7 +479,7 @@ export function JarvisCommandTab({
               <p className="mt-2 text-sm leading-relaxed text-foreground">
                 {config.last_cycle_summary ||
                   latestRun?.executive_summary ||
-                  `${config.agent_name} is ready to analyze your entire CRM ecosystem, score leads, monitor inbox SLAs, check Buffer social channels, and execute or propose high-impact actions 24/7.`}
+                  `${config.agent_name} is ready to analyze your entire CRM ecosystem, score leads, monitor inbox SLAs, check Buffer social channels, and execute personalized WhatsApp outreach campaigns.`}
               </p>
             </div>
           </CardContent>
@@ -306,9 +504,8 @@ export function JarvisCommandTab({
             <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
               <span className="text-xs text-muted-foreground">Human Typing Sim</span>
               <span
-                className={`text-xs font-semibold ${
-                  config.typing_simulation_enabled ? 'text-emerald-400' : 'text-muted-foreground'
-                }`}
+                className={`text-xs font-semibold ${config.typing_simulation_enabled ? 'text-emerald-400' : 'text-muted-foreground'
+                  }`}
               >
                 {config.typing_simulation_enabled
                   ? `ON (${config.typing_speed_profile})`
@@ -361,16 +558,285 @@ export function JarvisCommandTab({
         </Card>
       </div>
 
+      {/* Live Personalized Outreach Campaign Monitor */}
+      {visibleCampaigns.length > 0 && (
+        <Card className="border-primary/30">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Radio className={`h-4 w-4 text-primary ${hasRunningCampaign ? 'animate-pulse' : ''}`} />
+                Live Personalized Outreach Campaigns ({visibleCampaigns.length})
+              </CardTitle>
+              <CardDescription>
+                Real-time WhatsApp delivery telemetry, human pacing countdown, and thread sync into Inbox
+              </CardDescription>
+            </div>
+            <Link
+              href="/inbox"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+            >
+              Open Inbox Threads
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {visibleCampaigns.map((camp) => {
+              const badge = CAMPAIGN_STATUS_BADGE[camp.status] ?? CAMPAIGN_STATUS_BADGE.draft!;
+              const processed = camp.sent_count + camp.failed_count;
+              const pct =
+                camp.total_recipients > 0
+                  ? Math.min(100, Math.round((processed / camp.total_recipients) * 100))
+                  : 0;
+              const pendingCount =
+                camp.pending_count ?? Math.max(0, camp.total_recipients - processed);
+              const isBusy = campaignBusyId === camp.id;
+              const isExpanded = expandedCampaignId === camp.id;
+              const nextSeconds =
+                camp.status === 'running' && camp.next_send_at && nowTickMs > 0
+                  ? Math.max(0, Math.ceil((Date.parse(camp.next_send_at) - nowTickMs) / 1000))
+                  : null;
+
+              return (
+                <div
+                  key={camp.id}
+                  className="space-y-3 rounded-xl border border-border bg-muted/20 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-semibold text-foreground">{camp.name}</h4>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${badge.className}`}
+                        >
+                          {camp.status === 'running' && (
+                            <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
+                          )}
+                          {badge.label}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          Random delay: {camp.min_delay_seconds}s–{camp.max_delay_seconds}s
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-semibold text-emerald-400">
+                          Sent: {camp.sent_count}/{camp.total_recipients}
+                        </span>
+                        <span className="text-muted-foreground">Pending: {pendingCount}</span>
+                        {camp.failed_count > 0 && (
+                          <span className="text-rose-400">Failed: {camp.failed_count}</span>
+                        )}
+                        {camp.replied_count > 0 && (
+                          <span className="font-semibold text-sky-400">
+                            Replied: {camp.replied_count}
+                          </span>
+                        )}
+                        {camp.skipped_invalid_count > 0 && (
+                          <span className="text-amber-300">
+                            Skipped (no phone): {camp.skipped_invalid_count}
+                          </span>
+                        )}
+                      </div>
+
+                      {camp.status === 'running' && (
+                        <p className="text-xs text-emerald-300">
+                          {nextSeconds !== null && nextSeconds > 0
+                            ? `Next message${camp.next_recipient_name ? ` to "${camp.next_recipient_name}"` : ''} in ${nextSeconds}s…`
+                            : `Simulating typing & sending${camp.next_recipient_name ? ` to "${camp.next_recipient_name}"` : ''} now…`}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(camp.status === 'draft' || camp.status === 'paused') && (
+                        <Button
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleCampaignControl(
+                              camp,
+                              camp.started_at ? 'resume' : 'start'
+                            )
+                          }
+                        >
+                          {isBusy ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Play className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {camp.started_at ? 'Resume Campaign' : 'Start Campaign'}
+                        </Button>
+                      )}
+                      {camp.status === 'running' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() => void handleCampaignControl(camp, 'pause')}
+                        >
+                          {isBusy ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Pause className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          Pause
+                        </Button>
+                      )}
+                      {(camp.status === 'draft' ||
+                        camp.status === 'running' ||
+                        camp.status === 'paused') && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={isBusy}
+                            onClick={() => void handleCampaignControl(camp, 'cancel')}
+                          >
+                            <Square className="mr-1 h-3 w-3" />
+                            Cancel
+                          </Button>
+                        )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setExpandedCampaignId(isExpanded ? null : camp.id)
+                        }
+                      >
+                        {isExpanded ? (
+                          <>
+                            Hide Details <ChevronUp className="ml-1 h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            Template & Log <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  {camp.last_error && (
+                    <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                      <strong>Last Delivery Alert:</strong> {camp.last_error}
+                    </div>
+                  )}
+
+                  {isExpanded && (
+                    <div className="space-y-3 border-t border-border pt-3">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-foreground">
+                            Message Template (supports <code>{'{{name}}'}</code>,{' '}
+                            <code>{'{{first_name}}'}</code>, <code>{'{{company}}'}</code>)
+                          </label>
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="text-muted-foreground">Max delay (s):</span>
+                            <Input
+                              type="number"
+                              min={2}
+                              max={3600}
+                              className="h-7 w-20 text-xs"
+                              value={draftMaxDelay[camp.id] ?? camp.max_delay_seconds}
+                              onChange={(e) =>
+                                setDraftMaxDelay((prev) => ({
+                                  ...prev,
+                                  [camp.id]: Number(e.target.value),
+                                }))
+                              }
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() => void handleCampaignControl(camp, undefined, true)}
+                            >
+                              <Save className="mr-1 h-3 w-3" />
+                              Save Template
+                            </Button>
+                          </div>
+                        </div>
+                        <Textarea
+                          rows={5}
+                          className="text-xs"
+                          value={draftTemplates[camp.id] ?? camp.message_template}
+                          onChange={(e) =>
+                            setDraftTemplates((prev) => ({
+                              ...prev,
+                              [camp.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        {camp.sample_preview && (
+                          <div className="rounded-lg border border-border bg-card p-2.5 text-xs text-muted-foreground">
+                            <span className="font-semibold text-foreground">
+                              Rendered Preview:{' '}
+                            </span>
+                            <span className="whitespace-pre-wrap">{camp.sample_preview}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {camp.recent_recipients && camp.recent_recipients.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-xs font-semibold text-foreground">
+                            Recent Recipient Deliveries
+                          </p>
+                          <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-border bg-card p-2 text-xs">
+                            {camp.recent_recipients.map((r) => (
+                              <div
+                                key={r.id}
+                                className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1 last:border-0"
+                              >
+                                <span className="font-medium text-foreground">
+                                  {r.recipient_name} (+{r.phone})
+                                </span>
+                                <span
+                                  className={
+                                    r.status === 'failed'
+                                      ? 'text-rose-400'
+                                      : r.status === 'replied'
+                                        ? 'font-semibold text-sky-400'
+                                        : 'text-emerald-400'
+                                  }
+                                >
+                                  {r.status.toUpperCase()}
+                                  {r.error_message ? ` — ${r.error_message}` : ''}
+                                  {r.sent_at
+                                    ? ` · ${new Date(r.sent_at).toLocaleTimeString()}`
+                                    : ''}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Direct Jarvis Command Console */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <Sparkles className="h-4 w-4 text-primary" />
-              Talk to {config.agent_name} — Live Ecosystem Command Console
+              Talk to {config.agent_name} — Live Ecosystem & Campaign Console
             </CardTitle>
             <CardDescription>
-              Ask anything about your leads, inbox, revenue, Buffer channels, or knowledge base — or command {config.agent_name} to draft & queue actions.
+              Paste contact tables/CSVs + an outreach template to launch personalized human-paced WhatsApp campaigns, or ask anything about your CRM.
             </CardDescription>
           </div>
           {messages.length > 0 && (
@@ -403,10 +869,10 @@ export function JarvisCommandTab({
               <div className="flex h-full flex-col items-center justify-center text-center text-sm text-muted-foreground">
                 <Brain className="mb-2 h-8 w-8 text-primary/60" />
                 <p className="font-medium text-foreground">
-                  {config.agent_name} is online and monitoring your ecosystem
+                  {config.agent_name} is online and ready to execute campaigns
                 </p>
                 <p className="mt-1 max-w-md text-xs">
-                  Ask for an executive briefing, inspect unanswered VIP threads, audit stalled deals, or tell {config.agent_name} to queue personalized WhatsApp follow-ups.
+                  Paste a list of contacts + a message template (e.g. &ldquo;Send a personalized message at random timing under 20s&rdquo;), inspect VIP threads, or audit your pipeline.
                 </p>
               </div>
             ) : (
@@ -416,15 +882,14 @@ export function JarvisCommandTab({
                   className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      m.role === 'user'
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border border-border bg-card text-foreground'
-                    }`}
+                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${m.role === 'user'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'border border-border bg-card text-foreground'
+                      }`}
                   >
                     {m.content}
                     {m.role === 'assistant' && m.proposed_action_ids?.length > 0 && (
-                      <div className="mt-2 pt-2 border-t border-border">
+                      <div className="mt-2 border-t border-border pt-2">
                         <button
                           type="button"
                           onClick={() => onOpenTab('actions')}
@@ -443,7 +908,7 @@ export function JarvisCommandTab({
               <div className="flex justify-start">
                 <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                  {config.agent_name} is analyzing your live ecosystem…
+                  {config.agent_name} is executing & verifying live CRM state…
                 </div>
               </div>
             )}
@@ -454,15 +919,23 @@ export function JarvisCommandTab({
               e.preventDefault();
               void handleSendCommand();
             }}
-            className="flex gap-2"
+            className="flex items-end gap-2"
           >
-            <Input
+            <Textarea
+              rows={2}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder={`Ask ${config.agent_name} anything or give an order (e.g. "Follow up with our unanswered hot leads")…`}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSendCommand();
+                }
+              }}
+              placeholder={`Command ${config.agent_name} or paste multi-line contacts + template (Enter to send, Shift+Enter for new line)…`}
               disabled={sendingChat}
+              className="max-h-40 min-h-[44px] resize-y text-sm"
             />
-            <Button type="submit" disabled={sendingChat || !chatInput.trim()}>
+            <Button type="submit" disabled={sendingChat || !chatInput.trim()} className="h-11 shrink-0">
               {sendingChat ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (

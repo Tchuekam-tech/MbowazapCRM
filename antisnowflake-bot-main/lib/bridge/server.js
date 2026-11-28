@@ -461,7 +461,34 @@ function createBridgeHandler(overrides = {}) {
             const cmd = parseSendRequest(body);
             const sock = requireConnected(cmd.session);
             const rawJid = recipientJid(cmd.to);
-            const jid = d.state.resolvePreferredJid?.(rawJid) || rawJid;
+            let jid = d.state.resolvePreferredJid?.(rawJid) || rawJid;
+            const knownPhoneInState = Boolean(cmd.to.phone && d.state.getLidForPhone?.(cmd.to.phone));
+
+            // Verify phone numbers not yet mapped in bridge state are actually
+            // registered on WhatsApp so landlines / non-WA numbers fail cleanly
+            // instead of silently dropping on the socket.
+            if (cmd.to.phone && !knownPhoneInState && typeof sock.onWhatsApp === 'function') {
+                let lookup = null;
+                try {
+                    lookup = await withTimeout(Promise.resolve(sock.onWhatsApp(rawJid)), d.presenceTimeoutMs());
+                } catch (err) {
+                    d.log?.warn?.(`[bridge] onWhatsApp lookup skipped (${err?.message || err}); falling back to ${rawJid}`);
+                }
+                if (Array.isArray(lookup)) {
+                    const entry = lookup[0];
+                    if (!entry || !entry.exists) {
+                        throw new BridgeError(
+                            422,
+                            'recipient_not_on_whatsapp',
+                            `${cmd.to.phone} is not registered on WhatsApp`
+                        );
+                    }
+                    if (typeof entry.jid === 'string' && entry.jid) {
+                        jid = entry.jid;
+                    }
+                }
+            }
+
             if (jid.endsWith('@lid')) {
                 d.log?.warn?.(`[bridge] Sending to unresolved LID ${jid} (no phone mapping cached yet)`);
             }

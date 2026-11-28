@@ -36,6 +36,7 @@ const ACTION_META: Record<
   { label: string; icon: typeof MessageSquare }
 > = {
   send_whatsapp_followup: { label: 'WhatsApp Follow-up (Typing Sim)', icon: MessageSquare },
+  launch_outreach_campaign: { label: 'WhatsApp Outreach Campaign', icon: MessageSquare },
   create_or_advance_deal: { label: 'Pipeline Deal', icon: Briefcase },
   tag_contact: { label: 'Tag Contact', icon: Tag },
   enroll_drip: { label: 'Drip Enrollment', icon: Sparkles },

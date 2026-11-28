@@ -672,3 +672,35 @@ test('bridge send, presence, and react resolve @lid recipients to @s.whatsapp.ne
     assert.equal(reactRes.status, 200);
     assert.equal(sock.sent[1].jid, `${CUSTOMER}@s.whatsapp.net`);
 });
+
+test('bridge send verifies phone registration via sock.onWhatsApp when available', async (t) => {
+    const { call, sockets } = await startBridge(t);
+    const sock = fakeSocket();
+    sock.onWhatsApp = async (jid) => {
+        if (jid.startsWith('237222301303@')) return [{ jid, exists: false }];
+        return [{ jid: '237673395493@s.whatsapp.net', exists: true }];
+    };
+    sockets.set(SESSION, sock);
+
+    const failLandline = await call('POST', '/bridge/send', {
+        session: SESSION,
+        to: { phone: '237222301303' },
+        kind: 'text',
+        origin: 'automation',
+        text: 'Bonjour Isis Hotel',
+    });
+    assert.equal(failLandline.status, 422);
+    assert.equal(failLandline.json.error.code, 'recipient_not_on_whatsapp');
+    assert.equal(sock.sent.length, 0);
+
+    const okMobile = await call('POST', '/bridge/send', {
+        session: SESSION,
+        to: { phone: '237673395493' },
+        kind: 'text',
+        origin: 'automation',
+        text: 'Bonjour Hôtel Le Best',
+    });
+    assert.equal(okMobile.status, 200);
+    assert.equal(sock.sent.length, 1);
+    assert.equal(sock.sent[0].jid, '237673395493@s.whatsapp.net');
+});

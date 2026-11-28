@@ -127,6 +127,8 @@ function bridgeStatus(code: MbowazapClientErrorCode): number {
   switch (code) {
     case 'session_not_connected':
       return 409;
+    case 'recipient_not_on_whatsapp':
+      return 422;
     case 'invalid_request':
       return 400;
     case 'payload_too_large':
@@ -195,6 +197,12 @@ export interface MbowazapTransportConfig {
   db: SupabaseClient;
   /** Injectable for tests; defaults to the env-configured client. */
   client?: MbowazapClient;
+  /**
+   * Explicit opt-in for user-authorized Jarvis / marketing outreach campaigns
+   * targeting contacts who have not messaged first yet. Defaults to false so
+   * manual inbox & standard reply flows keep the reply-only guard.
+   */
+  allowProactiveOutreach?: boolean;
 }
 
 type Payload = Pick<SendRequest, 'kind' | 'text' | 'mediaUrl' | 'mimeType' | 'filename'>;
@@ -219,7 +227,9 @@ export function createMbowazapTransport(
     payload: Payload
   ): Promise<{ messageId: string }> {
     const to = toBridgeRecipient(opts.to);
-    await assertCustomerWroteFirst(config.db, opts.conversationId);
+    if (!config.allowProactiveOutreach) {
+      await assertCustomerWroteFirst(config.db, opts.conversationId);
+    }
     try {
       const res = await client.send({
         session: config.session,

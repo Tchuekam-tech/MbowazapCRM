@@ -18,6 +18,7 @@ import { findOrCreateConversation } from '@/lib/whatsapp/inbound/conversations';
 import { renderPersonalizedCopy } from './copywriter';
 import { extractGrowthRefCode } from './qr-svg';
 import { recomputeAccountLeadScores } from './lead-scoring';
+import { attributeInboundReplyToJarvisCampaign } from '@/lib/jarvis/campaign-engine';
 import {
   loadAccountTypingConfig,
   simulateHumanTyping,
@@ -553,7 +554,10 @@ export async function handleMarketingInboundEffects(
     // Non-fatal
   }
 
-  // 4. Refresh contact's live behavioral lead score
+  // 4. Attribute reply to any recent Jarvis Outreach Campaign
+  await attributeInboundReplyToJarvisCampaign(db, accountId, contactId);
+
+  // 5. Refresh contact's live behavioral lead score
   try {
     await recomputeAccountLeadScores(db, accountId, { contactId, limit: 1 });
   } catch {

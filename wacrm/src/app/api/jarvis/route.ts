@@ -6,6 +6,7 @@ import {
   loadJarvisConfig,
   saveJarvisConfig,
 } from '@/lib/jarvis/autonomous-engine';
+import { listJarvisCampaigns } from '@/lib/jarvis/campaign-engine';
 import { loadCompanyProfile } from '@/lib/jarvis/knowledge-ingestor';
 import type {
   JarvisActionRecord,
@@ -32,6 +33,7 @@ export async function GET() {
       docsRes,
       chatRes,
       todayExecRes,
+      campaigns,
     ] = await Promise.all([
       loadJarvisConfig(supabase, accountId),
       loadCompanyProfile(supabase, accountId),
@@ -76,6 +78,7 @@ export async function GET() {
         .eq('account_id', accountId)
         .eq('status', 'executed')
         .gte('executed_at', dayStartIso),
+      listJarvisCampaigns(supabase, accountId, 8).catch(() => []),
     ]);
 
     const todayExecuted = (todayExecRes.data ?? []) as Array<{ action_type: string }>;
@@ -90,6 +93,7 @@ export async function GET() {
       recentActions: (recentRes.data ?? []) as JarvisActionRecord[],
       knowledgeDocs: (docsRes.data ?? []) as KnowledgeDocumentItem[],
       chatMessages: ([...(chatRes.data ?? [])].reverse()) as JarvisChatMessage[],
+      campaigns,
       todayStats: {
         actionsExecutedToday: todayExecuted.length,
         proactiveMessagesToday: todayExecuted.filter(

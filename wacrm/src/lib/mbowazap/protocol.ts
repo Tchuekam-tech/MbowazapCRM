@@ -231,6 +231,7 @@ export type BridgeErrorCode =
   | 'pairing_busy'
   | 'pairing_expired'
   | 'pairing_failed'
+  | 'recipient_not_on_whatsapp'
   | 'send_failed'
   | 'presence_failed'
   | 'internal_error';

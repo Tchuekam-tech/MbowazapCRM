@@ -24,7 +24,8 @@ export { whatsappProvider, META_ONLY_MESSAGE } from '@/lib/whatsapp/provider';
  */
 export async function loadTransport(
   db: SupabaseClient,
-  accountId: string
+  accountId: string,
+  opts?: { allowProactiveOutreach?: boolean }
 ): Promise<WhatsAppTransport> {
   const { data: config, error: configError } = await db
     .from('whatsapp_config')
@@ -50,7 +51,11 @@ export async function loadTransport(
         409
       );
     }
-    return createMbowazapTransport({ session: config.mbowazap_session, db });
+    return createMbowazapTransport({
+      session: config.mbowazap_session,
+      db,
+      allowProactiveOutreach: Boolean(opts?.allowProactiveOutreach),
+    });
   }
 
   const accessToken = decrypt(config.access_token);

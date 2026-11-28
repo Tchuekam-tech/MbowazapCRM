@@ -226,6 +226,7 @@ export function evaluateActionGuardrail(args: {
   // Check per-capability switch
   const capabilityMap: Record<JarvisActionType, boolean> = {
     send_whatsapp_followup: config.can_followup_stale_leads,
+    launch_outreach_campaign: config.can_followup_stale_leads,
     create_or_advance_deal: config.can_manage_deals,
     tag_contact: config.can_score_and_tag,
     recompute_lead_scores: config.can_score_and_tag,
