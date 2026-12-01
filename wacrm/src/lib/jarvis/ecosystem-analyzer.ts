@@ -287,7 +287,7 @@ export async function analyzeAccountEcosystem(
       .maybeSingle(),
     db
       .from('whatsapp_config')
-      .select('id, provider, status, mbowazap_state')
+      .select('id, provider, status, mbowazap_state, mbowazap_brain')
       .eq('account_id', accountId)
       .maybeSingle(),
     loadCompanyProfile(db, accountId).catch(() => null),
@@ -354,7 +354,11 @@ export async function analyzeAccountEcosystem(
 
   for (const c of openConvs) {
     if (!convByContact.has(c.contact_id)) convByContact.set(c.contact_id, c.id);
-    if (c.automation_state === 'human_handling' || c.assigned_agent_id) {
+    const isHumanHandled =
+      c.automation_state === 'human_handling' ||
+      Boolean(c.assigned_agent_id) ||
+      Boolean(c.ai_autoreply_disabled);
+    if (isHumanHandled) {
       humanHandledActive += 1;
     } else {
       aiHandledActive += 1;
@@ -369,7 +373,7 @@ export async function analyzeAccountEcosystem(
     if (waitMin >= 15) unansweredOver15m += 1;
     if (waitMin >= 120) unansweredOver2h += 1;
 
-    if (waitMin >= 15 && urgentThreads.length < 10) {
+    if (!isHumanHandled && waitMin >= 15 && urgentThreads.length < 10) {
       const contactObj = Array.isArray(c.contact) ? c.contact[0] : c.contact;
       const lead = leadByContact.get(c.contact_id);
       urgentThreads.push({
@@ -515,6 +519,7 @@ export async function analyzeAccountEcosystem(
     provider?: string;
     status?: string;
     mbowazap_state?: string;
+    mbowazap_brain?: string;
   } | null;
   const whatsappConnected = Boolean(
     waCfg &&
@@ -522,6 +527,12 @@ export async function analyzeAccountEcosystem(
         ? waCfg.mbowazap_state === 'connected'
         : waCfg.status === 'connected')
   );
+  const mbowazapBrain: 'tchuekbot' | 'wacrm' | null =
+    waCfg?.provider === 'mbowazap'
+      ? waCfg.mbowazap_brain === 'wacrm'
+        ? 'wacrm'
+        : 'tchuekbot'
+      : null;
 
   return {
     capturedAt: new Date(now).toISOString(),
@@ -583,5 +594,6 @@ export async function analyzeAccountEcosystem(
     },
     aiConfigured: Boolean(aiCfgRes.data?.is_active || process.env.GEMINI_API_KEY),
     whatsappConnected,
+    mbowazapBrain,
   };
 }

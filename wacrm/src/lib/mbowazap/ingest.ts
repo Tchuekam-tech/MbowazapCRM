@@ -35,6 +35,8 @@ import {
 } from '@/lib/whatsapp/inbound/conversations';
 import { handleInboundReaction } from '@/lib/whatsapp/inbound/reactions';
 import { isValidStatusTransition } from '@/lib/whatsapp/inbound/status';
+import { createMbowazapClient } from './client';
+import { readMbowazapEnv } from './env';
 import {
   findAccountByPairingRef,
   findAccountBySession,
@@ -59,7 +61,7 @@ import type {
 } from './protocol';
 
 /** The event can never apply; report it and carry on with the batch. */
-export class IngestRejection extends Error {}
+export class IngestRejection extends Error { }
 
 export interface IngestContext {
   db: SupabaseClient;
@@ -626,6 +628,21 @@ async function applyConnection(
     fail('whatsapp_config update failed', error);
   }
   if (!changed) throw new IngestRejection('pairing was replaced while connecting');
+
+  if (connected) {
+    const expectedDavila = account.brain === 'tchuekbot';
+    ctx.defer(async () => {
+      const envResult = readMbowazapEnv();
+      if (!envResult.ok) return;
+      try {
+        const client = createMbowazapClient(envResult.env);
+        await client.setBrain(session, expectedDavila);
+      } catch (syncErr) {
+        console.warn('[mbowazap/ingest] brain sync on connect failed:', syncErr);
+      }
+    });
+  }
+
   return { ...account, state: e.status, session: connected ? session : account.session };
 }
 

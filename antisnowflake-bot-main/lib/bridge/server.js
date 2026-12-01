@@ -148,6 +148,8 @@ function productionDeps() {
             return Number.isInteger(minutes) && minutes > 0 ? minutes : DEFAULT_HANDOFF_MINUTES;
         },
         state: require('./state'),
+        clearContactMemoryPause: (contact) =>
+            require('../autoReplyManager').clearContactMemoryPause(contact),
         log: console,
     };
 }
@@ -594,6 +596,9 @@ function createBridgeHandler(overrides = {}) {
             let pausedUntil = null;
             if (cmd.paused) pausedUntil = cmd.minutes ? d.now() + cmd.minutes * 60 * 1000 : PAUSE_FOREVER;
             d.state.setContactPause(contact, pausedUntil);
+            if (!cmd.paused && typeof d.clearContactMemoryPause === 'function') {
+                await d.clearContactMemoryPause(contact).catch(() => { });
+            }
             return { contact, pausedUntil };
         },
     };

@@ -268,6 +268,22 @@ test('brain switch turns Davila off and on for a number', async (t) => {
     assert.equal((await call('PUT', `/bridge/sessions/${SESSION}/brain`, { davila: 'no' })).status, 400);
 });
 
+test('contactAi resume clears both bridge pause and contact memory pause', async (t) => {
+    const cleared = [];
+    const { call, state } = await startBridge(t, {
+        clearContactMemoryPause: async (contact) => { cleared.push(contact); },
+    });
+    const paused = await call('PUT', `/bridge/contacts/${CUSTOMER}/ai`, { session: SESSION, paused: true });
+    assert.equal(paused.status, 200);
+    assert.equal(state.isContactPaused(CUSTOMER), true);
+    assert.deepEqual(cleared, []);
+
+    const resumed = await call('PUT', `/bridge/contacts/${CUSTOMER}/ai`, { session: SESSION, paused: false });
+    assert.equal(resumed.status, 200);
+    assert.equal(state.isContactPaused(CUSTOMER), false);
+    assert.deepEqual(cleared, [CUSTOMER]);
+});
+
 test('send text uses a pre-registered id and hands the contact over to the agent', async (t) => {
     const { call, sockets, state, clock } = await startBridge(t);
     const sock = fakeSocket();

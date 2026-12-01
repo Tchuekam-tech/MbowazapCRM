@@ -397,11 +397,17 @@ export function MboWazapConfig() {
       }
 
       setStatusData((prev) => (prev ? { ...prev, brain: newBrain } : null));
-      toast.success(
-        newBrain === 'tchuekbot'
-          ? 'Davila AI Assistant activated on TchuekBot'
-          : 'WACRM Flows & Internal AI Assistant activated'
-      );
+      if (json.bot_sync === 'failed') {
+        toast.warning(
+          'Saved here, but TchuekBot could not be reached — Davila may not reflect this change until the bot reconnects.'
+        );
+      } else {
+        toast.success(
+          newBrain === 'tchuekbot'
+            ? 'Davila AI Assistant activated on TchuekBot'
+            : 'WACRM Flows & Internal AI Assistant activated'
+        );
+      }
     } catch (err) {
       toast.error((err instanceof Error && err.message) || 'Failed to switch brain');
     } finally {

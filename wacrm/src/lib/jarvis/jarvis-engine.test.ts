@@ -378,6 +378,39 @@ describe('Autonomous Jarvis Ecosystem Scoring & Guardrails', () => {
 
     expect(proposals.some((p) => p.action_type === 'send_whatsapp_followup')).toBe(true);
     expect(proposals.some((p) => p.action_type === 'create_or_advance_deal')).toBe(true);
+
+    // When Davila AI (TchuekBot) is the active MboWazap brain, Jarvis must not
+    // propose duplicate WhatsApp follow-ups on threads Davila handles.
+    const davilaProposals = buildDeterministicProposals(
+      { ...snapshot, mbowazapBrain: 'tchuekbot' },
+      {
+        id: 'p1',
+        account_id: 'acc-1',
+        company_name: 'Acme Corp',
+        tagline: 'Grow faster on WhatsApp',
+        industry: 'SaaS',
+        company_bio: '',
+        website_url: '',
+        support_email: '',
+        support_phone: '',
+        business_hours: '',
+        timezone: 'UTC',
+        primary_language: 'English',
+        brand_voice: 'consultative',
+        products_services_summary: '',
+        pricing_summary: '',
+        policies_summary: '',
+        escalation_rules: '',
+        custom_instructions: '',
+        social_links: {},
+        faq_pairs: [],
+        kb_document_id: null,
+        completeness_score: 80,
+        updated_at: '',
+      }
+    );
+    expect(davilaProposals.some((p) => p.action_type === 'send_whatsapp_followup')).toBe(false);
+    expect(davilaProposals.some((p) => p.action_type === 'create_or_advance_deal')).toBe(true);
     expect(proposals.some((p) => p.action_type === 'create_team_alert')).toBe(true);
     expect(proposals.some((p) => p.action_type === 'queue_buffer_post')).toBe(true);
   });

@@ -50,17 +50,22 @@ export async function PUT(req: NextRequest) {
     // needs no live WhatsApp socket for it, so sync whenever a number is
     // paired — also mid-reconnect, when skipping it would leave Davila
     // answering alongside wacrm.
+    let botSync: 'synced' | 'failed' | 'not_applicable' = 'not_applicable';
     const envResult = readMbowazapEnv();
     if (envResult.ok && config?.mbowazap_session) {
       try {
         const client = createMbowazapClient(envResult.env);
         await client.setBrain(config.mbowazap_session, brain === 'tchuekbot');
+        botSync = 'synced';
       } catch (err) {
+        botSync = 'failed';
         console.warn('[mbowazap/brain] remote brain update warning:', err);
       }
+    } else if (config?.mbowazap_session && !envResult.ok) {
+      botSync = 'failed';
     }
 
-    return NextResponse.json({ ok: true, brain });
+    return NextResponse.json({ ok: true, brain, bot_sync: botSync });
   } catch (err) {
     return toErrorResponse(err);
   }

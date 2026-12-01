@@ -285,26 +285,30 @@ export function buildDeterministicProposals(
   const brand = profile.company_name?.trim() || 'our team';
 
   // 1. Urgent unanswered WhatsApp threads -> proactive human-paced follow-up
-  for (const thread of snapshot.inbox.urgentThreads.slice(0, 2)) {
-    const firstName = thread.contactName.split(' ')[0] || 'there';
-    const msg =
-      thread.leadTier === 'hot'
-        ? `Hi ${firstName}, thanks for reaching out to ${brand}! I saw your message and wanted to make sure you got everything you need right away. How can we help you move forward today?`
-        : `Hi ${firstName}, just checking in from ${brand} regarding your earlier message! Let me know if you have any questions — happy to help.`;
+  // Skip when Davila AI (TchuekBot) is the active MboWazap responder so Jarvis
+  // does not double-text conversations Davila is already handling.
+  if (snapshot.mbowazapBrain !== 'tchuekbot') {
+    for (const thread of snapshot.inbox.urgentThreads.slice(0, 2)) {
+      const firstName = thread.contactName.split(' ')[0] || 'there';
+      const msg =
+        thread.leadTier === 'hot'
+          ? `Hi ${firstName}, thanks for reaching out to ${brand}! I saw your message and wanted to make sure you got everything you need right away. How can we help you move forward today?`
+          : `Hi ${firstName}, just checking in from ${brand} regarding your earlier message! Let me know if you have any questions — happy to help.`;
 
-    proposals.push({
-      action_type: 'send_whatsapp_followup',
-      priority: thread.waitingMinutes >= 120 ? 'critical' : 'high',
-      title: `Follow up with ${thread.contactName} (waiting ${thread.waitingMinutes}m)`,
-      reasoning: `Lead score ${thread.leadScore}/100 (${thread.leadTier}) has waited ${thread.waitingMinutes} minutes without a reply.`,
-      target_contact_id: thread.contactId,
-      target_conversation_id: thread.conversationId,
-      payload: {
-        messageText: msg,
-        contactName: thread.contactName,
-        waitingMinutes: thread.waitingMinutes,
-      },
-    });
+      proposals.push({
+        action_type: 'send_whatsapp_followup',
+        priority: thread.waitingMinutes >= 120 ? 'critical' : 'high',
+        title: `Follow up with ${thread.contactName} (waiting ${thread.waitingMinutes}m)`,
+        reasoning: `Lead score ${thread.leadScore}/100 (${thread.leadTier}) has waited ${thread.waitingMinutes} minutes without a reply.`,
+        target_contact_id: thread.contactId,
+        target_conversation_id: thread.conversationId,
+        payload: {
+          messageText: msg,
+          contactName: thread.contactName,
+          waitingMinutes: thread.waitingMinutes,
+        },
+      });
+    }
   }
 
   // 2. Hot leads missing a pipeline deal -> auto-create deal + tag Hot

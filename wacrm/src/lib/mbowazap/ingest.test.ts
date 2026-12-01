@@ -548,10 +548,13 @@ describe('Davila CRM events', () => {
     await run(ev('tally.submitted', { chat: { phone: CUSTOMER } }));
     await run(ev('ai.paused', { chat: { phone: CUSTOMER }, until: NOW + 3_600_000 }));
     expect(one('conversations').ai_autoreply_disabled).toBe(true);
+    expect(one('conversations').automation_state).toBe('human_handling');
     await run(ev('ai.paused', { chat: { phone: CUSTOMER }, until: null }));
     expect(one('conversations').ai_autoreply_disabled).toBe(false);
+    expect(one('conversations').automation_state).toBe('active');
     await run(ev('contact.opted_out', { chat: { phone: CUSTOMER } }));
     expect(one('conversations').ai_autoreply_disabled).toBe(true);
+    expect(one('conversations').automation_state).toBe('human_handling');
     expect(db.rows('tags').map((t) => t.name).sort()).toEqual(['Opted out', 'Tally submitted']);
   });
 

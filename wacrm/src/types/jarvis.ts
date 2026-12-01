@@ -304,6 +304,7 @@ export interface EcosystemSnapshot {
   };
   aiConfigured: boolean;
   whatsappConnected: boolean;
+  mbowazapBrain?: 'tchuekbot' | 'wacrm' | null;
 }
 
 export interface JarvisObservation {

@@ -851,8 +851,25 @@ describe('MboWazap Gateway Control Routes', () => {
       const json = await res.json();
       expect(json.ok).toBe(true);
       expect(json.brain).toBe('wacrm');
+      expect(json.bot_sync).toBe('synced');
       expect(storedConfig?.mbowazap_brain).toBe('wacrm');
       expect(h.clientMock.setBrain).toHaveBeenCalledWith('237653683174', false);
+    });
+
+    it('reports bot_sync failed when TchuekBot is unreachable', async () => {
+      h.clientMock.setBrain.mockRejectedValueOnce(new Error('bridge timeout'));
+
+      const req = new NextRequest('http://localhost/api/mbowazap/brain', {
+        method: 'PUT',
+        body: JSON.stringify({ brain: 'wacrm' }),
+      });
+      const res = await putBrain(req);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.ok).toBe(true);
+      expect(json.brain).toBe('wacrm');
+      expect(json.bot_sync).toBe('failed');
+      expect(storedConfig?.mbowazap_brain).toBe('wacrm');
     });
 
     it('still tells TchuekBot while the session is reconnecting', async () => {
@@ -971,6 +988,26 @@ describe('MboWazap Gateway Control Routes', () => {
         new NextRequest('http://localhost/api/mbowazap/status')
       );
       expect((await retryStatus.json()).status).toBe('disconnected');
+    });
+
+    it('reconciles live Davila state when TchuekBot disagrees with mbowazap_brain', async () => {
+      storedConfig = { ...storedConfig, mbowazap_brain: 'wacrm' };
+      h.clientMock.getSession.mockResolvedValueOnce({
+        session: '237653683174',
+        status: 'connected',
+        davila: true,
+      });
+      h.clientMock.setBrain.mockResolvedValueOnce({
+        session: '237653683174',
+        davila: false,
+      });
+
+      const res = await getStatus(new NextRequest('http://localhost/api/mbowazap/status'));
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(h.clientMock.setBrain).toHaveBeenCalledWith('237653683174', false);
+      expect(json.brain).toBe('wacrm');
+      expect(json.live?.davila).toBe(false);
     });
   });
 });

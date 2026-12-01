@@ -295,8 +295,8 @@ export async function applyDealClosed(
 }
 
 /**
- * Mirror Davila's pause state onto the conversation's AI flag, so the
- * inbox banner shows whether the assistant is answering this contact.
+ * Mirror Davila's pause state onto the conversation's AI flag and
+ * automation_state, so the inbox banner and Jarvis/reply-control stay in sync.
  */
 export async function setConversationAiPaused(
   db: SupabaseClient,
@@ -305,7 +305,11 @@ export async function setConversationAiPaused(
 ): Promise<void> {
   const { error } = await db
     .from('conversations')
-    .update({ ai_autoreply_disabled: paused })
+    .update({
+      ai_autoreply_disabled: paused,
+      automation_state: paused ? 'human_handling' : 'active',
+      ...(paused ? {} : { ai_handoff_summary: null }),
+    })
     .eq('id', conversationId);
   if (error) fail('conversation AI flag update failed', error);
 }

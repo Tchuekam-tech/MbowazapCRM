@@ -71,6 +71,18 @@ export async function GET(req: NextRequest) {
         try {
           const client = createMbowazapClient(envResult.env);
           liveTelemetry = await client.getSession(config.mbowazap_session);
+          const expectedDavila = config.mbowazap_brain !== 'wacrm';
+          if (
+            typeof liveTelemetry?.davila === 'boolean' &&
+            liveTelemetry.davila !== expectedDavila
+          ) {
+            try {
+              await client.setBrain(config.mbowazap_session, expectedDavila);
+              liveTelemetry = { ...liveTelemetry, davila: expectedDavila };
+            } catch (syncErr) {
+              console.warn('[mbowazap/status] brain reconciliation warning:', syncErr);
+            }
+          }
           if (liveTelemetry?.status === 'reconnecting') {
             normalizedStatus = 'connecting';
           } else if (
@@ -147,13 +159,13 @@ export async function GET(req: NextRequest) {
       pairing:
         normalizedStatus === 'pairing' && config.mbowazap_pairing_ref
           ? {
-              ref: config.mbowazap_pairing_ref,
-              expiresAt: new Date(
-                (config.updated_at && Number.isFinite(Date.parse(config.updated_at))
-                  ? Date.parse(config.updated_at)
-                  : Date.now()) + PAIRING_EXPIRY_MS
-              ).toISOString(),
-            }
+            ref: config.mbowazap_pairing_ref,
+            expiresAt: new Date(
+              (config.updated_at && Number.isFinite(Date.parse(config.updated_at))
+                ? Date.parse(config.updated_at)
+                : Date.now()) + PAIRING_EXPIRY_MS
+            ).toISOString(),
+          }
           : null,
       failureReason,
       live: liveTelemetry,

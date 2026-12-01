@@ -880,4 +880,30 @@ Never send catalog images if catalogImagesSent is true.`;
     }
 }
 
-module.exports = { handleAutoReply };
+/**
+ * Clears the local contact-memory AI pause (`memory.aiPausedUntil`) when wacrm
+ * resumes Davila for a contact, so the two pause stores never stay out of sync.
+ */
+async function clearContactMemoryPause(contact) {
+    const MEMORY_DIR = path.join(__dirname, '../data/memory');
+    if (!fs.existsSync(MEMORY_DIR)) return;
+    const aliases = typeof bridgeState.contactAliases === 'function'
+        ? bridgeState.contactAliases(contact)
+        : [String(contact || '').trim()].filter(Boolean);
+    for (const alias of aliases) {
+        const contactNumber = safeContactFilename(alias);
+        const filePath = path.join(MEMORY_DIR, `${contactNumber}.json`);
+        try {
+            if (!fs.existsSync(filePath)) continue;
+            const fileData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            if (fileData && fileData.aiPausedUntil) {
+                fileData.aiPausedUntil = null;
+                fs.writeFileSync(filePath, JSON.stringify(fileData, null, 2), 'utf8');
+            }
+        } catch (err) {
+            console.error(`[Memory] Failed to clear AI pause for ${alias}:`, err.message);
+        }
+    }
+}
+
+module.exports = { handleAutoReply, clearContactMemoryPause };
