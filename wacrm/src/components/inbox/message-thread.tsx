@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
+import { EmptyInboxSvg } from "@/components/icons/app-svg";
 import { cn } from "@/lib/utils";
 import type {
   Conversation,
@@ -139,7 +140,7 @@ function groupMessagesByDate(messages: Message[]) {
 
 const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string }[] = [
   { label: "Open", value: "open", color: "text-primary" },
-  { label: "Pending", value: "pending", color: "text-amber-400" },
+  { label: "Pending", value: "pending", color: "text-amber-700 dark:text-amber-400" },
   { label: "Closed", value: "closed", color: "text-muted-foreground" },
 ];
 
@@ -886,14 +887,12 @@ export function MessageThread({
   // pattern under the user's eye.
   if (!conversation || !contact) {
     return (
-      <div className={cn("flex flex-1 flex-col items-center justify-center", DOODLE_BG_CLASSES)}>
-        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-          <MessageSquare className="h-8 w-8 text-muted-foreground" />
-        </div>
-        <h3 className="mt-4 text-sm font-medium text-muted-foreground">
+      <div className={cn("flex flex-1 flex-col items-center justify-center px-6 text-center", DOODLE_BG_CLASSES)}>
+        <EmptyInboxSvg className="h-16 w-16 text-muted-foreground" />
+        <h3 className="mt-4 text-sm font-semibold text-foreground">
           {t("selectConversation")}
         </h3>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 max-w-xs text-xs text-muted-foreground">
           {t("selectConversationHint")}
         </p>
       </div>
@@ -953,7 +952,7 @@ export function MessageThread({
               variant="outline"
               className={cn(
                 "ml-1 hidden gap-1 border-border text-[10px] sm:inline-flex sm:ml-2",
-                sessionInfo.expired ? "text-red-400" : "text-primary"
+                sessionInfo.expired ? "text-rose-700 dark:text-rose-400" : "text-primary"
               )}
             >
               <Clock className="h-3 w-3" />
@@ -962,19 +961,14 @@ export function MessageThread({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Contact-panel toggle — desktop only. The contact sidebar
-              eats a chunk of horizontal width that crowds the thread on
-              smaller laptops; this lets agents reclaim it when they just
-              want to read and reply. Hidden on mobile, where the sidebar
-              never renders as a permanent panel anyway. Issue #258. */}
+        <div className="flex items-center gap-1 sm:gap-2">
           {onOpenMobileContact && contact && (
             <button
               type="button"
               onClick={onOpenMobileContact}
               aria-label={t("showContactPanel")}
               title={t("showContact")}
-              className="tap-press inline-flex h-7 w-7 items-center justify-center rounded-md text-primary transition-colors hover:bg-muted lg:hidden"
+              className="tap-press inline-flex h-9 w-9 items-center justify-center rounded-full text-primary transition-colors hover:bg-muted lg:hidden"
             >
               <UserRound className="h-4 w-4" />
             </button>
@@ -989,7 +983,7 @@ export function MessageThread({
               title={contactPanelOpen ? t("hideContact") : t("showContact")}
               aria-pressed={contactPanelOpen}
               className={cn(
-                "hidden h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground lg:inline-flex",
+                "hidden h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted hover:text-foreground lg:inline-flex",
                 contactPanelOpen ? "text-primary" : "text-muted-foreground",
               )}
             >
@@ -1001,11 +995,6 @@ export function MessageThread({
             </button>
           )}
 
-          {/* Manual refresh — forces a refetch of the messages + the
-              conversation list (the parent bumps its resyncToken). Useful
-              when realtime missed an event or the agent just wants to be
-              sure nothing's stale. Only rendered when the parent wires
-              up `onRefresh`. */}
           {onRefresh && (
             <button
               type="button"
@@ -1014,7 +1003,7 @@ export function MessageThread({
               aria-label={t("refreshConversation")}
               title={t("refresh")}
               className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60",
+                "inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60 lg:h-8 lg:w-8 lg:rounded-lg",
               )}
             >
               <RefreshCw

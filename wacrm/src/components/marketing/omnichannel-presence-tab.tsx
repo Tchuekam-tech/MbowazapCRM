@@ -43,15 +43,15 @@ interface OmnichannelPresenceTabProps {
 }
 
 const SERVICE_STYLE: Record<string, { label: string; badge: string }> = {
-  instagram: { label: 'Instagram', badge: 'bg-pink-500/15 text-pink-400 border-pink-500/30' },
-  linkedin: { label: 'LinkedIn', badge: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
-  facebook: { label: 'Facebook', badge: 'bg-blue-500/15 text-blue-400 border-blue-500/30' },
-  twitter: { label: 'X / Twitter', badge: 'bg-slate-500/15 text-slate-300 border-slate-500/30' },
-  tiktok: { label: 'TikTok', badge: 'bg-rose-500/15 text-rose-400 border-rose-500/30' },
-  youtube: { label: 'YouTube', badge: 'bg-red-500/15 text-red-400 border-red-500/30' },
-  threads: { label: 'Threads', badge: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30' },
-  pinterest: { label: 'Pinterest', badge: 'bg-red-500/15 text-red-400 border-red-500/30' },
-  bluesky: { label: 'Bluesky', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+  instagram: { label: 'Instagram', badge: 'bg-rose-500/12 text-rose-700 dark:text-rose-400 border-rose-500/25' },
+  linkedin: { label: 'LinkedIn', badge: 'bg-sky-500/12 text-sky-700 dark:text-sky-400 border-sky-500/25' },
+  facebook: { label: 'Facebook', badge: 'bg-blue-500/12 text-blue-700 dark:text-blue-400 border-blue-500/25' },
+  twitter: { label: 'X / Twitter', badge: 'bg-slate-500/12 text-slate-700 dark:text-slate-300 border-slate-500/25' },
+  tiktok: { label: 'TikTok', badge: 'bg-rose-500/12 text-rose-700 dark:text-rose-400 border-rose-500/25' },
+  youtube: { label: 'YouTube', badge: 'bg-red-500/12 text-red-700 dark:text-red-400 border-red-500/25' },
+  threads: { label: 'Threads', badge: 'bg-zinc-500/12 text-zinc-700 dark:text-zinc-300 border-zinc-500/25' },
+  pinterest: { label: 'Pinterest', badge: 'bg-red-500/12 text-red-700 dark:text-red-400 border-red-500/25' },
+  bluesky: { label: 'Bluesky', badge: 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25' },
 };
 
 function serviceMeta(service: string) {
@@ -194,7 +194,7 @@ export function OmnichannelPresenceTab({
   }
 
   function injectGrowthLink(link: GrowthLink) {
-    const snippet = `\n\n💬 Chat with us on WhatsApp: ${origin}/go/${link.slug}`;
+    const snippet = `\n\nChat with us on WhatsApp: ${origin}/go/${link.slug}`;
     setPostText((prev) => (prev.trim() ? `${prev.trim()}${snippet}` : snippet.trim()));
   }
 

@@ -18,11 +18,11 @@ import {
   Square,
   X,
   Loader2,
-  Sparkles,
   Plus,
   MessageSquareDashed,
   Zap,
 } from "lucide-react";
+import { SparkPulseSvg } from "@/components/icons/app-svg";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
 import {
@@ -722,7 +722,7 @@ export function MessageComposer({
             {drafting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <SparkPulseSvg className="h-4 w-4" />
             )}
           </GatedButton>
 

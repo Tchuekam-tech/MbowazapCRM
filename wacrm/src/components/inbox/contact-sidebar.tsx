@@ -18,9 +18,9 @@ import {
   Flame,
   Zap,
   Snowflake,
-  Sparkles,
   Loader2,
 } from "lucide-react";
+import { SparkPulseSvg } from "@/components/icons/app-svg";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
@@ -234,7 +234,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
           <div>
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                <Flame className="h-3 w-3 text-orange-400" />
+                <Flame className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                 Lead Score
               </div>
               <button
@@ -246,7 +246,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                 {analyzingLead ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
                 ) : (
-                  <Sparkles className="h-3 w-3" />
+                  <SparkPulseSvg className="h-3 w-3" />
                 )}
                 AI Analyze
               </button>
@@ -258,10 +258,10 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                     className={cn(
                       "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase",
                       leadScore.tier === "hot"
-                        ? "bg-orange-500/15 text-orange-400"
+                        ? "bg-rose-500/12 text-rose-700 dark:text-rose-400"
                         : leadScore.tier === "warm"
-                          ? "bg-amber-500/15 text-amber-400"
-                          : "bg-sky-500/15 text-sky-400"
+                          ? "bg-amber-500/12 text-amber-700 dark:text-amber-400"
+                          : "bg-sky-500/12 text-sky-700 dark:text-sky-400"
                     )}
                   >
                     {leadScore.tier === "hot" ? (

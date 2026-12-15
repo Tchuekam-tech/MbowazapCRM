@@ -12,9 +12,25 @@ import {
 import type { Message } from "@/types";
 import { useTranslations } from "next-intl";
 
-// WhatsApp's own quick-reaction bar starts with these six. Picking the same
-// set keeps the affordance familiar without pulling in a 300KB emoji library.
-const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+import {
+  ReactionLikeSvg,
+  ReactionLoveSvg,
+  ReactionJoySvg,
+  ReactionWowSvg,
+  ReactionSadSvg,
+  ReactionThanksSvg,
+} from "@/components/icons/app-svg";
+
+// WhatsApp quick-reaction payload values paired with clean monochrome SVGs
+// so no raw OS emoji glyphs appear in the UI chrome.
+const QUICK_REACTIONS = [
+  { value: String.fromCodePoint(0x1f44d), label: "Like", Icon: ReactionLikeSvg },
+  { value: String.fromCodePoint(0x2764, 0xfe0f), label: "Love", Icon: ReactionLoveSvg },
+  { value: String.fromCodePoint(0x1f602), label: "Joy", Icon: ReactionJoySvg },
+  { value: String.fromCodePoint(0x1f62e), label: "Surprised", Icon: ReactionWowSvg },
+  { value: String.fromCodePoint(0x1f622), label: "Sad", Icon: ReactionSadSvg },
+  { value: String.fromCodePoint(0x1f64f), label: "Thanks", Icon: ReactionThanksSvg },
+] as const;
 
 interface MessageActionsProps {
   message: Message;
@@ -115,15 +131,16 @@ export function MessageActions({
             className="flex w-auto flex-row gap-1 p-1.5"
             sideOffset={6}
           >
-            {QUICK_EMOJIS.map((e) => (
+            {QUICK_REACTIONS.map(({ value, label, Icon }) => (
               <button
-                key={e}
+                key={label}
                 type="button"
-                onClick={() => handlePickEmoji(e)}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none transition-transform hover:scale-125 hover:bg-muted"
-                aria-label={t("reactWith", { emoji: e })}
+                title={label}
+                onClick={() => handlePickEmoji(value)}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
+                aria-label={t("reactWith", { emoji: label })}
               >
-                {e}
+                <Icon className="h-4 w-4" />
               </button>
             ))}
           </PopoverContent>

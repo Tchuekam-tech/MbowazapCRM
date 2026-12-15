@@ -603,13 +603,13 @@ function InboxPageInner() {
   }, [hasActiveConv, setHideMobileDock]);
 
   return (
-    <div className="relative -m-4 flex h-[calc(100dvh-3.5rem)] flex-col overflow-hidden sm:-m-6">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* WhatsApp connection banner — in the flex column, not absolute,
           so it pushes the panels down instead of overlapping them. */}
       {whatsappConnected === false && (
-        <div className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2">
-          <WifiOff className="h-4 w-4 text-amber-400" />
-          <p className="text-xs text-amber-400">
+        <div className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2">
+          <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+          <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
             {t("whatsappNotConnected")}
           </p>
         </div>
@@ -688,7 +688,7 @@ function InboxPageInner() {
             onClick={() => setMobileContactDrawerOpen(false)}
             className="absolute inset-0 bg-background/70 backdrop-blur-sm"
           />
-          <div className="relative z-10 flex h-full max-w-[90vw] flex-col bg-card shadow-2xl">
+          <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-card shadow-2xl sm:w-auto">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <span className="text-sm font-semibold text-foreground">
                 Contact & Lead Intelligence
