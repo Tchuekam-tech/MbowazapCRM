@@ -34,12 +34,12 @@ interface JarvisKnowledgeHubTabProps {
 }
 
 const SOURCE_BADGES: Record<KnowledgeSourceType, string> = {
-  company_bio: 'bg-purple-500/15 text-purple-300',
-  website: 'bg-sky-500/15 text-sky-300',
-  document: 'bg-emerald-500/15 text-emerald-300',
-  product_catalog: 'bg-amber-500/15 text-amber-300',
-  policy: 'bg-rose-500/15 text-rose-300',
-  faq: 'bg-indigo-500/15 text-indigo-300',
+  company_bio: 'bg-primary-soft text-primary',
+  website: 'bg-sky-500/12 text-sky-700 dark:text-sky-400',
+  document: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
+  product_catalog: 'bg-amber-500/12 text-amber-700 dark:text-amber-400',
+  policy: 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
+  faq: 'bg-teal-500/12 text-teal-700 dark:text-teal-400',
   manual: 'bg-muted text-muted-foreground',
 };
 

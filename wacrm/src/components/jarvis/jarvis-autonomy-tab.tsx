@@ -384,7 +384,7 @@ export function JarvisAutonomyTab({
               </Button>
             </div>
             {simPreviewActive && (
-              <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-300">
+              <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-400">
                 <span>{cfg.agent_name} is typing</span>
                 <span className="inline-flex gap-1">
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400" />

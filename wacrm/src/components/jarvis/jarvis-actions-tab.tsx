@@ -47,9 +47,9 @@ const ACTION_META: Record<
 };
 
 const PRIORITY_STYLE: Record<string, string> = {
-  critical: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-  high: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-  medium: 'border-blue-500/40 bg-blue-500/15 text-blue-300',
+  critical: 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-400',
+  high: 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-400',
+  medium: 'border-blue-500/35 bg-blue-500/12 text-blue-700 dark:text-blue-400',
   low: 'border-border bg-muted text-muted-foreground',
 };
 
@@ -244,8 +244,8 @@ export function JarvisActionsTab({ data, onRefresh }: JarvisActionsTabProps) {
                   </div>
                   <p className="mt-1 text-muted-foreground">{act.reasoning}</p>
                   {act.result && Boolean(act.result.typingSimulated) && (
-                    <p className="mt-1 text-[11px] text-emerald-400">
-                      Human typing indicator simulated before delivery ✓
+                    <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Human typing indicator simulated before delivery
                     </p>
                   )}
                   {act.error_message && (

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import {
   Activity,
-  Brain,
   CheckCircle2,
   Loader2,
   MessageSquare,
@@ -13,7 +12,6 @@ import {
   Play,
   Radio,
   Send,
-  Sparkles,
   Square,
   Trash2,
   AlertTriangle,
@@ -26,6 +24,7 @@ import {
   ChevronUp,
   Save,
 } from 'lucide-react';
+import { IntelligenceSvg, SparkPulseSvg } from '@/components/icons/app-svg';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -53,19 +52,19 @@ const QUICK_PROMPTS = [
 const CAMPAIGN_STATUS_BADGE: Record<string, { label: string; className: string }> = {
   running: {
     label: 'SENDING LIVE',
-    className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+    className: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
   },
   paused: {
     label: 'PAUSED',
-    className: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+    className: 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-400',
   },
   draft: {
     label: 'READY TO LAUNCH',
-    className: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+    className: 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-400',
   },
   completed: {
     label: 'COMPLETED',
-    className: 'border-primary/40 bg-primary/15 text-primary',
+    className: 'border-primary/35 bg-primary-soft text-primary',
   },
   cancelled: {
     label: 'CANCELLED',
@@ -73,7 +72,7 @@ const CAMPAIGN_STATUS_BADGE: Record<string, { label: string; className: string }
   },
   failed: {
     label: 'FAILED',
-    className: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+    className: 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-400',
   },
 };
 
@@ -467,7 +466,7 @@ export function JarvisCommandTab({
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <SparkPulseSvg className="h-3.5 w-3.5" />
                   Latest {config.agent_name} Executive Briefing
                 </span>
                 <span className="text-[11px] text-muted-foreground">
@@ -489,7 +488,7 @@ export function JarvisCommandTab({
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Brain className="h-4 w-4 text-primary" />
+              <IntelligenceSvg className="h-4 w-4 text-primary" />
               {config.agent_name} Status
             </CardTitle>
             <CardDescription>{config.agent_role}</CardDescription>
@@ -632,14 +631,14 @@ export function JarvisCommandTab({
                           </span>
                         )}
                         {camp.skipped_invalid_count > 0 && (
-                          <span className="text-amber-300">
+                          <span className="text-amber-700 dark:text-amber-400">
                             Skipped (no phone): {camp.skipped_invalid_count}
                           </span>
                         )}
                       </div>
 
                       {camp.status === 'running' && (
-                        <p className="text-xs text-emerald-300">
+                        <p className="text-xs text-emerald-700 dark:text-emerald-400">
                           {nextSeconds !== null && nextSeconds > 0
                             ? `Next message${camp.next_recipient_name ? ` to "${camp.next_recipient_name}"` : ''} in ${nextSeconds}s…`
                             : `Simulating typing & sending${camp.next_recipient_name ? ` to "${camp.next_recipient_name}"` : ''} now…`}
@@ -724,7 +723,7 @@ export function JarvisCommandTab({
                   </div>
 
                   {camp.last_error && (
-                    <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                    <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-400">
                       <strong>Last Delivery Alert:</strong> {camp.last_error}
                     </div>
                   )}
@@ -832,7 +831,7 @@ export function JarvisCommandTab({
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="h-4 w-4 text-primary" />
+              <SparkPulseSvg className="h-4 w-4 text-primary" />
               Talk to {config.agent_name} — Live Ecosystem & Campaign Console
             </CardTitle>
             <CardDescription>
@@ -867,7 +866,7 @@ export function JarvisCommandTab({
           >
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-sm text-muted-foreground">
-                <Brain className="mb-2 h-8 w-8 text-primary/60" />
+                <IntelligenceSvg className="mb-2 h-8 w-8 text-primary/60" />
                 <p className="font-medium text-foreground">
                   {config.agent_name} is online and ready to execute campaigns
                 </p>

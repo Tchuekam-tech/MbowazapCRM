@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Bot, Sparkles, Settings2, BarChart3 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { AiPlayground } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
+import { ArrowRightSvg, IntelligenceSvg } from '@/components/icons/app-svg';
 
 type Tab = 'playground' | 'setup' | 'usage';
 
@@ -19,7 +20,6 @@ export default function AgentsPage() {
   const [tab, setTab] = useState<Tab>('playground');
   const [decided, setDecided] = useState(false);
 
-  // Land first-time users on Setup, returning users on the Playground.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -39,33 +39,42 @@ export default function AgentsPage() {
   }, []);
 
   return (
-    <div>
-      <div className="flex items-center gap-2">
-        <Bot className="h-6 w-6 text-primary" />
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
-          {t('title')}
-        </h1>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {t('title')}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t('description')}
+          </p>
+        </div>
+
+        <Link
+          href="/jarvis?tab=knowledge"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          <IntelligenceSvg className="h-3.5 w-3.5 text-primary" />
+          Company DNA & Web Knowledge
+          <ArrowRightSvg className="h-3.5 w-3.5 text-muted-foreground" />
+        </Link>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {t('description')}
-      </p>
 
       {decided && (
         <Tabs
           value={tab}
           onValueChange={(v) => setTab(v as Tab)}
-          className="mt-6"
         >
-          <TabsList className="no-scrollbar flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-full border border-border/70 bg-muted/60 p-1 sm:w-fit">
-            <TabsTrigger value="playground" className="tap-press shrink-0 rounded-full px-3.5 py-2 text-xs data-active:bg-foreground data-active:text-background">
-              <Sparkles className="mr-1.5 h-3.5 w-3.5" /> {t('tabPlayground')}
+          <TabsList className="no-scrollbar flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/75 p-1 sm:w-fit">
+            <TabsTrigger value="playground" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
+              {t('tabPlayground')}
             </TabsTrigger>
-            <TabsTrigger value="setup" className="tap-press shrink-0 rounded-full px-3.5 py-2 text-xs data-active:bg-foreground data-active:text-background">
-              <Settings2 className="mr-1.5 h-3.5 w-3.5" /> {t('tabSetup')}
+            <TabsTrigger value="setup" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
+              {t('tabSetup')}
             </TabsTrigger>
             {canViewUsage && (
-              <TabsTrigger value="usage" className="tap-press shrink-0 rounded-full px-3.5 py-2 text-xs data-active:bg-foreground data-active:text-background">
-                <BarChart3 className="mr-1.5 h-3.5 w-3.5" /> {t('tabUsage')}
+              <TabsTrigger value="usage" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
+                {t('tabUsage')}
               </TabsTrigger>
             )}
           </TabsList>
