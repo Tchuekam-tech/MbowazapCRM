@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
-import { Inter } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -13,12 +12,9 @@ import {
   MODES,
   STORAGE_KEY,
   THEME_IDS,
+  UI_VERSION,
+  UI_VERSION_STORAGE_KEY,
 } from "@/lib/themes";
-
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: {
@@ -26,7 +22,7 @@ export const metadata: Metadata = {
     template: "%s — MboWazap",
   },
   description: "Autonomous 24/7 WhatsApp CRM, Marketing Growth OS & Jarvis AI Employee.",
-  manifest: "/manifest.webmanifest",
+  manifest: "/manifest.webmanifest?v=2",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -37,8 +33,8 @@ export const metadata: Metadata = {
     follow: false,
   },
   icons: {
-    icon: [{ url: "/icon" }],
-    apple: [{ url: "/apple-icon" }],
+    icon: [{ url: "/icon?v=2" }],
+    apple: [{ url: "/apple-icon?v=2" }],
   },
   formatDetection: {
     email: false,
@@ -52,10 +48,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0c0f17" },
-    { media: "(prefers-color-scheme: light)", color: "#fcfcfd" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f5f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#141414" },
   ],
-  colorScheme: "dark light",
+  colorScheme: "light dark",
 };
 
 // Inline boot script — runs before React hydrates so the user's
@@ -75,12 +71,21 @@ const THEME_BOOT_SCRIPT = `
     var THEME_KEY = ${JSON.stringify(STORAGE_KEY)};
     var THEME_DEFAULT = ${JSON.stringify(DEFAULT_THEME)};
     var THEMES = ${JSON.stringify(THEME_IDS)};
-    var savedTheme = localStorage.getItem(THEME_KEY);
-    d.dataset.theme = THEMES.indexOf(savedTheme) !== -1 ? savedTheme : THEME_DEFAULT;
-
     var MODE_KEY = ${JSON.stringify(MODE_STORAGE_KEY)};
     var MODE_DEFAULT = ${JSON.stringify(DEFAULT_MODE)};
     var MODES = ${JSON.stringify(MODES)};
+    var UI_VER_KEY = ${JSON.stringify(UI_VERSION_STORAGE_KEY)};
+    var UI_VER = ${JSON.stringify(UI_VERSION)};
+
+    if (localStorage.getItem(UI_VER_KEY) !== UI_VER) {
+      localStorage.setItem(THEME_KEY, THEME_DEFAULT);
+      localStorage.setItem(MODE_KEY, MODE_DEFAULT);
+      localStorage.setItem(UI_VER_KEY, UI_VER);
+    }
+
+    var savedTheme = localStorage.getItem(THEME_KEY);
+    d.dataset.theme = THEMES.indexOf(savedTheme) !== -1 ? savedTheme : THEME_DEFAULT;
+
     var savedMode = localStorage.getItem(MODE_KEY);
     d.dataset.mode = MODES.indexOf(savedMode) !== -1 ? savedMode : MODE_DEFAULT;
   } catch (_e) {
@@ -103,7 +108,7 @@ export default async function RootLayout({
       lang={locale}
       data-theme={DEFAULT_THEME}
       data-mode={DEFAULT_MODE}
-      className={`${inter.variable} h-full antialiased`}
+      className="h-full antialiased"
       // The `theme-boot` script below rewrites `data-theme` and
       // `data-mode` on <html> from localStorage before React hydrates,
       // so for any non-default choice the client DOM intentionally

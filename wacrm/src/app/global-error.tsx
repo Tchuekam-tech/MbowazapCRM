@@ -22,27 +22,28 @@ export default function GlobalError({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#020617',
-          color: '#f8fafc',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
+          backgroundColor: '#f5f5f7',
+          color: '#1d1d1f',
+          fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif',
           padding: '1.5rem',
         }}
       >
         <div
           style={{
-            maxWidth: '28rem',
+            maxWidth: '26rem',
             width: '100%',
-            padding: '1.5rem',
-            borderRadius: '0.75rem',
-            border: '1px solid #1e293b',
-            backgroundColor: '#0f172a',
+            padding: '2rem',
+            borderRadius: '1.25rem',
+            border: '1px solid rgba(0, 0, 0, 0.08)',
+            backgroundColor: '#ffffff',
+            boxShadow: '0 8px 30px rgba(0, 0, 0, 0.06)',
             textAlign: 'center',
           }}
         >
-          <h1 style={{ fontSize: '1.125rem', margin: '0 0 0.5rem' }}>
+          <h1 style={{ fontSize: '1.125rem', fontWeight: 600, margin: '0 0 0.5rem' }}>
             Application error
           </h1>
-          <p style={{ fontSize: '0.875rem', color: '#94a3b8', margin: '0 0 1rem' }}>
+          <p style={{ fontSize: '0.875rem', color: '#6e6e73', margin: '0 0 1.25rem' }}>
             A critical error prevented the application from rendering.
           </p>
           <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
@@ -50,12 +51,12 @@ export default function GlobalError({
               type="button"
               onClick={reset}
               style={{
-                padding: '0.5rem 1rem',
-                borderRadius: '0.375rem',
+                padding: '0.55rem 1.1rem',
+                borderRadius: '0.75rem',
                 border: 'none',
-                backgroundColor: '#7c3aed',
+                backgroundColor: '#0071e3',
                 color: '#ffffff',
-                fontWeight: 500,
+                fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
@@ -64,10 +65,10 @@ export default function GlobalError({
             <a
               href="/dashboard"
               style={{
-                padding: '0.5rem 1rem',
-                borderRadius: '0.375rem',
-                border: '1px solid #334155',
-                color: '#f8fafc',
+                padding: '0.55rem 1.1rem',
+                borderRadius: '0.75rem',
+                border: '1px solid rgba(0, 0, 0, 0.12)',
+                color: '#1d1d1f',
                 textDecoration: 'none',
                 fontWeight: 500,
               }}

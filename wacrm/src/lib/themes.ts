@@ -1,51 +1,39 @@
 /**
  * Single source of truth for the color-theme catalog.
  *
- * The CSS variables themselves live in `src/app/globals.css` under
- * `html[data-theme="..."]` blocks — that file is the one we paste
- * theme tokens into. This module only carries the metadata the UI
- * (settings picker, no-flash boot script) needs.
- *
- * Adding a new theme is a two-step change:
- *   1. Append the new `html[data-theme="<id>"]` block in globals.css
- *      with every token from an existing theme (use violet as the
- *      shape reference).
- *   2. Add an entry below. The order here drives the picker grid.
+ * The CSS variables live in `src/app/globals.css` under
+ * `html[data-theme="..."]` blocks. This module carries the metadata
+ * used by the Settings appearance picker and the no-flash boot script.
  */
 
 export const THEME_IDS = [
-  "violet",
-  "emerald",
   "cobalt",
+  "graphite",
+  "emerald",
+  "teal",
   "amber",
-  "rose",
 ] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const DEFAULT_THEME: ThemeId = "violet";
+export const DEFAULT_THEME: ThemeId = "cobalt";
 
 export const STORAGE_KEY = "wacrm.theme";
 
 /**
- * MODE — the light/dark dimension, orthogonal to the accent theme.
- *
- * The CSS variables live in `src/app/globals.css` under
- * `html[data-mode="..."]` blocks (neutral surfaces only). Applied
- * at runtime via `document.documentElement.dataset.mode`. Dark is
- * the historical default and stays the app's identity; light is the
- * opt-in eye-strain-friendly alternative.
- *
- * Persisted under its own localStorage key so it composes freely
- * with the accent choice (you can run Violet-light or Violet-dark).
+ * MODE — light/dark surface axis, orthogonal to the accent theme.
+ * Defaults to light for a crisp Apple-grade workspace.
  */
 export const MODES = ["light", "dark"] as const;
 
 export type Mode = (typeof MODES)[number];
 
-export const DEFAULT_MODE: Mode = "dark";
+export const DEFAULT_MODE: Mode = "light";
 
 export const MODE_STORAGE_KEY = "wacrm.mode";
+
+export const UI_VERSION_STORAGE_KEY = "wacrm.ui_version";
+export const UI_VERSION = "2";
 
 export function isMode(value: unknown): value is Mode {
   return (
@@ -57,45 +45,39 @@ export interface ThemeMeta {
   id: ThemeId;
   name: string;
   tagline: string;
-  /**
-   * Static swatch color for the picker chip. Hard-coded so the boot
-   * script / picker cards don't need a getComputedStyle round trip
-   * before the page settles. Must mirror `--primary` of the same
-   * theme in globals.css.
-   */
   swatch: string;
 }
 
 export const THEMES: ReadonlyArray<ThemeMeta> = [
   {
-    id: "violet",
-    name: "Violet",
-    tagline: "The default — confident, slightly playful.",
-    swatch: "oklch(0.526 0.247 293)",
+    id: "cobalt",
+    name: "Apple Blue",
+    tagline: "Crisp system blue — focused, legible, and calm.",
+    swatch: "oklch(0.546 0.215 256)",
+  },
+  {
+    id: "graphite",
+    name: "Graphite",
+    tagline: "Monochrome ink — pure editorial restraint.",
+    swatch: "oklch(0.32 0.006 260)",
   },
   {
     id: "emerald",
-    name: "Emerald",
-    tagline: "Growth-coded, nods at messaging without copying WhatsApp green.",
-    swatch: "oklch(0.62 0.16 162)",
+    name: "Forest",
+    tagline: "Balanced emerald — natural signal for messaging.",
+    swatch: "oklch(0.527 0.145 155)",
   },
   {
-    id: "cobalt",
-    name: "Cobalt",
-    tagline: "Clean B2B-SaaS blue — calm and product-y.",
-    swatch: "oklch(0.585 0.2 254)",
+    id: "teal",
+    name: "Ocean",
+    tagline: "Refined slate-teal — steady and composed.",
+    swatch: "oklch(0.52 0.115 186)",
   },
   {
     id: "amber",
-    name: "Amber",
-    tagline: "Warm and friendly — feels good for SMB teams.",
-    swatch: "oklch(0.745 0.16 65)",
-  },
-  {
-    id: "rose",
-    name: "Rose",
-    tagline: "Bold and modern — D2C, creator-economy, lifestyle.",
-    swatch: "oklch(0.645 0.22 16)",
+    name: "Bronze",
+    tagline: "Warm executive bronze — approachable and clear.",
+    swatch: "oklch(0.58 0.155 58)",
   },
 ];
 

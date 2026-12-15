@@ -9,17 +9,17 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/dashboard",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#0c0f17",
-    theme_color: "#0c0f17",
+    background_color: "#f5f5f7",
+    theme_color: "#f5f5f7",
     icons: [
       {
-        src: "/pwa-icon/192",
+        src: "/pwa-icon/192?v=2",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/pwa-icon/512",
+        src: "/pwa-icon/512?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
