@@ -1,25 +1,12 @@
 "use client";
 
-import { Check, Moon, Palette, SunMoon, Sun } from "lucide-react";
-
+import { useTranslations } from "next-intl";
 import { useTheme } from "@/hooks/use-theme";
 import { MODES, THEMES, type Mode, type ThemeId } from "@/lib/themes";
 import { cn } from "@/lib/utils";
-import { useTranslations } from "next-intl";
+import { CheckSvg } from "@/components/icons/app-svg";
 import { SettingsPanelHead } from "./settings-panel-head";
 
-/**
- * Appearance panel — light/dark mode + accent-color picker.
- *
- * Two independent controls: a mode toggle (light / dark) and the
- * accent grid. Either applies + persists immediately. No save button:
- * each change is a single attribute swap on <html>, there's nothing
- * to roll back.
- *
- * Persistence: localStorage only (device-scoped). The boot script in
- * layout.tsx replays both choices before first paint on subsequent
- * loads.
- */
 export function AppearancePanel() {
   const { theme, setTheme, mode, setMode } = useTheme();
   const t = useTranslations("Settings.appearance");
@@ -31,16 +18,13 @@ export function AppearancePanel() {
         description={t("description")}
       />
 
-      <div className="space-y-4">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <SunMoon className="size-4 text-muted-foreground" />
-          {t("mode")}
-        </h3>
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-foreground">{t("mode")}</h3>
 
         <div
           role="radiogroup"
           aria-label={t("colorMode")}
-          className="grid max-w-md grid-cols-2 gap-3"
+          className="grid max-w-lg grid-cols-2 gap-3"
         >
           {MODES.map((m) => (
             <ModeCard
@@ -53,9 +37,8 @@ export function AppearancePanel() {
         </div>
       </div>
 
-      <div className="mt-8 space-y-4">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Palette className="size-4 text-muted-foreground" />
+      <div className="mt-8 space-y-3">
+        <h3 className="text-sm font-semibold text-foreground">
           {t("accentColor")}
         </h3>
 
@@ -88,7 +71,7 @@ function ModeCard({
 }) {
   const t = useTranslations("Settings.appearance");
   const isLight = mode === "light";
-  const Icon = isLight ? Sun : Moon;
+
   return (
     <button
       type="button"
@@ -97,27 +80,61 @@ function ModeCard({
       aria-checked={isActive}
       aria-label={t("useMode", { mode })}
       className={cn(
-        "flex items-center gap-3 rounded-lg border bg-card p-4 text-left transition-colors",
+        "apple-card flex flex-col gap-3 rounded-2xl border bg-card p-3.5 text-left transition-all",
         isActive
-          ? "border-primary/60 ring-2 ring-primary/40"
-          : "border-border hover:border-border hover:bg-muted/40",
+          ? "border-primary ring-2 ring-primary/25"
+          : "border-border hover:bg-muted/40",
       )}
     >
-      <span
+      {/* Mini macOS-style window preview */}
+      <div
         aria-hidden
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-foreground"
+        className={cn(
+          "flex h-16 w-full overflow-hidden rounded-xl border",
+          isLight
+            ? "border-zinc-200 bg-[#f5f5f7]"
+            : "border-zinc-800 bg-[#141414]",
+        )}
       >
-        <Icon className="h-4 w-4" />
-      </span>
-      <span className="flex-1 text-sm font-semibold capitalize text-foreground">
-        {mode}
-      </span>
-      {isActive && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-          <Check className="h-3 w-3" />
-          {t("active")}
+        <div
+          className={cn(
+            "w-1/4 border-r p-1.5 space-y-1",
+            isLight
+              ? "border-zinc-200 bg-white"
+              : "border-zinc-800 bg-[#1b1b1b]",
+          )}
+        >
+          <div className="flex gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-zinc-400/60" />
+            <span className="h-1.5 w-1.5 rounded-full bg-zinc-400/40" />
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-primary/60" />
+          <div className={cn("h-1 w-4/5 rounded-full", isLight ? "bg-zinc-200" : "bg-zinc-800")} />
+        </div>
+        <div className="flex-1 p-2 space-y-1.5">
+          <div className={cn("h-2 w-1/2 rounded-full", isLight ? "bg-zinc-300" : "bg-zinc-700")} />
+          <div
+            className={cn(
+              "h-6 w-full rounded-md border",
+              isLight
+                ? "border-zinc-200/80 bg-white"
+                : "border-zinc-800 bg-[#1e1e1e]",
+            )}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <span className="text-sm font-semibold capitalize text-foreground">
+          {mode}
         </span>
-      )}
+        {isActive && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
+            <CheckSvg className="h-3 w-3" />
+            {t("active")}
+          </span>
+        )}
+      </div>
     </button>
   );
 }
@@ -145,24 +162,24 @@ function ThemeCard({
       aria-pressed={isActive}
       aria-label={t("useTheme", { name })}
       className={cn(
-        "flex flex-col gap-3 rounded-lg border bg-card p-4 text-left transition-colors",
+        "apple-card flex flex-col gap-3 rounded-2xl border bg-card p-4 text-left transition-all",
         isActive
-          ? "border-primary/60 ring-2 ring-primary/40"
-          : "border-border hover:border-border hover:bg-muted/40",
+          ? "border-primary ring-2 ring-primary/25"
+          : "border-border hover:bg-muted/40",
       )}
     >
       <div className="flex items-center justify-between">
         <span
           aria-hidden
-          className="h-8 w-8 shrink-0 rounded-full"
+          className="h-7 w-7 shrink-0 rounded-full"
           style={{
             background: swatch,
-            boxShadow: "inset 0 0 0 1px oklch(1 0 0 / 0.15)",
+            boxShadow: "inset 0 0 0 1px oklch(0 0 0 / 0.12)",
           }}
         />
         {isActive && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-            <Check className="h-3 w-3" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
+            <CheckSvg className="h-3 w-3" />
             {t("active")}
           </span>
         )}
@@ -172,15 +189,6 @@ function ThemeCard({
         <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {tagline}
         </div>
-      </div>
-      <div
-        className="mt-1 flex h-2 overflow-hidden rounded-full"
-        aria-hidden
-      >
-        <span className="flex-1" style={{ background: swatch }} />
-        <span className="w-3 bg-muted-foreground/60" />
-        <span className="w-3 bg-muted" />
-        <span className="w-3 bg-card" />
       </div>
       <span className="sr-only">Theme id: {id}</span>
     </button>

@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ModeToggle } from "@/components/layout/mode-toggle";
 import { ArrowLeft, CheckCircle, Lock } from "lucide-react";
 
 export default function ResetPasswordPage() {
@@ -52,20 +53,23 @@ export default function ResetPasswordPage() {
 
   if (done) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <Card className="w-full max-w-md border-border bg-card">
+      <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+          <ModeToggle />
+        </div>
+        <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
           <CardHeader className="items-center text-center">
-            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <CheckCircle className="h-6 w-6 text-primary" />
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+              <CheckCircle className="h-6 w-6" />
             </div>
-            <CardTitle className="text-xl text-foreground">Password updated</CardTitle>
-            <CardDescription className="text-muted-foreground">
+            <CardTitle className="text-xl font-semibold tracking-tight text-foreground">Password updated</CardTitle>
+            <CardDescription className="text-sm text-muted-foreground">
               Your password has been updated. Redirecting to your dashboard…
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Link href="/dashboard">
-              <Button className="w-full">Continue to Dashboard</Button>
+              <Button size="lg" className="w-full">Continue to Dashboard</Button>
             </Link>
           </CardContent>
         </Card>
@@ -74,27 +78,30 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-card">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
+      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+        <ModeToggle />
+      </div>
+      <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
         <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <Lock className="h-6 w-6 text-primary" />
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-foreground text-background shadow-xs">
+            <Lock className="h-5 w-5" />
           </div>
-          <CardTitle className="text-xl text-foreground">Set new password</CardTitle>
-          <CardDescription className="text-muted-foreground">
+          <CardTitle className="text-xl font-semibold tracking-tight text-foreground">Set new password</CardTitle>
+          <CardDescription className="text-sm text-muted-foreground">
             Choose a strong password (at least 8 characters) for your MboWazap account.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {error && (
-              <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-500 dark:text-red-400">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-400">
                 {error}
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">New password</Label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password" className="text-xs font-medium text-muted-foreground">New password</Label>
               <Input
                 id="password"
                 type="password"
@@ -103,11 +110,12 @@ export default function ResetPasswordPage() {
                 required
                 minLength={8}
                 autoComplete="new-password"
+                className="h-10"
               />
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="confirm">Confirm new password</Label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="confirm" className="text-xs font-medium text-muted-foreground">Confirm new password</Label>
               <Input
                 id="confirm"
                 type="password"
@@ -116,10 +124,11 @@ export default function ResetPasswordPage() {
                 required
                 minLength={8}
                 autoComplete="new-password"
+                className="h-10"
               />
             </div>
 
-            <Button type="submit" disabled={loading} className="mt-2 h-10 w-full">
+            <Button type="submit" disabled={loading} size="lg" className="mt-2 w-full">
               {loading ? "Updating…" : "Update password"}
             </Button>
           </form>

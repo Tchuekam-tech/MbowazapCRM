@@ -15,7 +15,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
+import { MboWazapMark } from "@/components/icons/app-svg";
+import { ModeToggle } from "@/components/layout/mode-toggle";
+import { CheckCircle, UsersRound } from "lucide-react";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
@@ -93,20 +95,23 @@ function SignupPageInner() {
 
   if (success) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <Card className="w-full max-w-md border-border bg-card">
+      <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+          <ModeToggle />
+        </div>
+        <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
           <CardHeader className="items-center text-center">
-            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-              <CheckCircle className="h-6 w-6 text-primary" />
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+              <CheckCircle className="h-6 w-6" />
             </div>
-            <CardTitle className="text-xl text-foreground">
+            <CardTitle className="text-xl font-semibold tracking-tight text-foreground">
               {t("checkEmailTitle")}
             </CardTitle>
-            <CardDescription className="text-muted-foreground">
+            <CardDescription className="text-sm text-muted-foreground">
               {t.rich("checkEmailDesc", {
                 email,
                 strong: (chunks) => (
-                  <span className="text-foreground">{chunks}</span>
+                  <span className="font-medium text-foreground">{chunks}</span>
                 ),
               })}
             </CardDescription>
@@ -119,10 +124,7 @@ function SignupPageInner() {
                   : "/login"
               }
             >
-              <Button
-                variant="outline"
-                className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
+              <Button variant="outline" size="lg" className="w-full">
                 {t("backToSignIn")}
               </Button>
             </Link>
@@ -133,33 +135,36 @@ function SignupPageInner() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-card">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
+      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+        <ModeToggle />
+      </div>
+      <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
         <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-foreground text-background shadow-xs">
             {inviteToken ? (
-              <UsersRound className="h-6 w-6 text-primary" />
+              <UsersRound className="h-5 w-5" />
             ) : (
-              <MessageSquare className="h-6 w-6 text-primary" />
+              <MboWazapMark className="h-6 w-6" />
             )}
           </div>
-          <CardTitle className="text-xl text-foreground">
+          <CardTitle className="text-xl font-semibold tracking-tight text-foreground">
             {inviteToken ? t("titleJoin") : t("title")}
           </CardTitle>
-          <CardDescription className="text-muted-foreground">
+          <CardDescription className="text-sm text-muted-foreground">
             {inviteToken ? t("descJoin") : t("desc")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSignup} className="flex flex-col gap-4">
             {error && (
-              <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-400">
                 {error}
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="fullName" className="text-muted-foreground">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fullName" className="text-xs font-medium text-muted-foreground">
                 {t("fullNameLabel")}
               </Label>
               <Input
@@ -169,12 +174,12 @@ function SignupPageInner() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
-                className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
+                className="h-10"
               />
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email" className="text-muted-foreground">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email" className="text-xs font-medium text-muted-foreground">
                 {t("emailLabel")}
               </Label>
               <Input
@@ -184,12 +189,12 @@ function SignupPageInner() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
+                className="h-10"
               />
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password" className="text-muted-foreground">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password" className="text-xs font-medium text-muted-foreground">
                 {t("passwordLabel")}
               </Label>
               <Input
@@ -199,12 +204,12 @@ function SignupPageInner() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
+                className="h-10"
               />
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="confirmPassword" className="text-muted-foreground">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="confirmPassword" className="text-xs font-medium text-muted-foreground">
                 {t("confirmPasswordLabel")}
               </Label>
               <Input
@@ -214,15 +219,11 @@ function SignupPageInner() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
-                className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
+                className="h-10"
               />
             </div>
 
-            <Button
-              type="submit"
-              disabled={loading}
-              className="mt-2 h-10 w-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
+            <Button type="submit" disabled={loading} size="lg" className="mt-2 w-full">
               {loading ? t("creating") : t("submit")}
             </Button>
           </form>
@@ -235,7 +236,7 @@ function SignupPageInner() {
                   ? `/login?invite=${encodeURIComponent(inviteToken)}`
                   : "/login"
               }
-              className="text-primary hover:text-primary/80"
+              className="font-medium text-primary hover:underline"
             >
               {t("signIn")}
             </Link>

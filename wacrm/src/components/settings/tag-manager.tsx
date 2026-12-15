@@ -27,14 +27,14 @@ import { useTranslations } from 'next-intl';
 import type { Tag } from '@/types';
 
 const PRESET_COLORS = [
-  { name: 'red', value: '#ef4444' },
-  { name: 'orange', value: '#f97316' },
-  { name: 'amber', value: '#f59e0b' },
-  { name: 'emerald', value: '#10b981' },
-  { name: 'cyan', value: '#06b6d4' },
-  { name: 'blue', value: '#3b82f6' },
-  { name: 'violet', value: '#8b5cf6' },
-  { name: 'pink', value: '#ec4899' },
+  { name: 'red', value: '#dc2626' },
+  { name: 'amber', value: '#d97706' },
+  { name: 'emerald', value: '#059669' },
+  { name: 'teal', value: '#0d9488' },
+  { name: 'sky', value: '#0284c7' },
+  { name: 'blue', value: '#2563eb' },
+  { name: 'slate', value: '#475569' },
+  { name: 'rose', value: '#e11d48' },
 ];
 
 /**
