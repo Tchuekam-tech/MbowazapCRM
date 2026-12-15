@@ -5,394 +5,473 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MboWazap — Console d'Administration</title>
   <meta name="description" content="Gérez et configurez vos bots de vente WhatsApp MboWazap de manière autonome.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     :root {
-      --bg: #07070a;
-      --surface: #0e0e15;
-      --surface-card: #141420;
-      --surface-card-hover: #1b1b2b;
-      --border: rgba(255, 255, 255, 0.05);
-      --border-focus: rgba(130, 100, 255, 0.35);
-      --text: #f0edf6;
-      --text-muted: rgba(240, 237, 246, 0.45);
-      --accent: #7b5cfa;
-      --accent-glow: rgba(123, 92, 250, 0.2);
-      --accent-hover: #9175ff;
-      --error: #ff4d6d;
-      --error-glow: rgba(255, 77, 109, 0.15);
-      --success: #00e680;
-      --success-glow: rgba(0, 230, 128, 0.15);
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-muted: #f2f2f5;
+      --surface-hover: #eaeaef;
+      --border: rgba(0, 0, 0, 0.09);
+      --border-focus: #0071e3;
+      --text: #1d1d1f;
+      --text-muted: #6e6e73;
+      --accent: #0071e3;
+      --accent-hover: #0062c4;
+      --accent-soft: rgba(0, 113, 227, 0.1);
+      --ink-btn: #1d1d1f;
+      --ink-btn-text: #ffffff;
+      --error: #c81e32;
+      --error-bg: rgba(200, 30, 50, 0.08);
+      --error-border: rgba(200, 30, 50, 0.22);
+      --success: #0f7b46;
+      --success-bg: rgba(15, 123, 70, 0.09);
+      --success-border: rgba(15, 123, 70, 0.22);
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.03), 0 18px 48px -12px rgba(0, 0, 0, 0.08);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141414;
+        --surface: #1c1c1e;
+        --surface-muted: #262629;
+        --surface-hover: #303034;
+        --border: rgba(255, 255, 255, 0.11);
+        --border-focus: #0a84ff;
+        --text: #f5f5f7;
+        --text-muted: #98989f;
+        --accent: #0a84ff;
+        --accent-hover: #2994ff;
+        --accent-soft: rgba(10, 132, 255, 0.14);
+        --ink-btn: #f5f5f7;
+        --ink-btn-text: #141414;
+        --error: #ff6b7a;
+        --error-bg: rgba(255, 107, 122, 0.12);
+        --error-border: rgba(255, 107, 122, 0.28);
+        --success: #34d399;
+        --success-bg: rgba(52, 211, 153, 0.12);
+        --success-border: rgba(52, 211, 153, 0.26);
+        --shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.65);
+      }
     }
 
     * {
       margin: 0;
       padding: 0;
       box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
     }
 
     body {
-      font-family: 'Outfit', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       justify-content: center;
       align-items: center;
-      padding: 24px;
-      overflow-x: hidden;
-      background-image:
-        radial-gradient(ellipse 70% 60% at 50% -10%, rgba(123, 92, 250, 0.08) 0%, transparent 60%),
-        radial-gradient(circle at 10% 90%, rgba(123, 92, 250, 0.02) 0%, transparent 35%);
+      padding: 24px 16px;
+      -webkit-font-smoothing: antialiased;
     }
 
     .container {
       width: 100%;
-      max-width: 580px;
+      max-width: 560px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 40px 32px;
-      box-shadow: 0 32px 100px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.02) inset;
-      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      padding: 36px 32px;
+      box-shadow: var(--shadow);
     }
 
     .header {
       text-align: center;
-      margin-bottom: 32px;
+      margin-bottom: 28px;
     }
 
     .logo-container {
       position: relative;
-      width: 72px;
-      height: 72px;
-      margin: 0 auto 18px;
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 16px;
     }
 
     .logo {
       width: 100%;
       height: 100%;
-      background: linear-gradient(135deg, var(--accent), #5633e0);
-      border-radius: 20px;
+      background: var(--ink-btn);
+      color: var(--ink-btn-text);
+      border-radius: 16px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 30px;
-      color: #fff;
-      box-shadow: 0 12px 32px var(--accent-glow);
+    }
+
+    .logo svg {
+      width: 26px;
+      height: 26px;
     }
 
     .logo-pulse {
       position: absolute;
-      top: -4px; right: -4px;
-      width: 16px; height: 16px;
+      top: -3px;
+      right: -3px;
+      width: 14px;
+      height: 14px;
       border-radius: 50%;
-      border: 2px solid var(--surface);
+      border: 2.5px solid var(--surface);
       background: var(--text-muted);
-      transition: background 0.3s;
-    }
-    
-    .logo-pulse.connected {
-      background: var(--success);
-      box-shadow: 0 0 12px var(--success);
-      animation: pulse 1.8s infinite;
+      transition: background 0.25s ease;
     }
 
-    @keyframes pulse {
-      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 230, 128, 0.5); }
-      70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(0, 230, 128, 0); }
-      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 230, 128, 0); }
+    .logo-pulse.connected {
+      background: var(--success);
     }
 
     h1 {
-      font-size: 26px;
-      font-weight: 800;
-      letter-spacing: -0.5px;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
       margin-bottom: 6px;
-      background: linear-gradient(to right, #fff, #b7a9f0);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
     }
 
     .subtitle {
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--text-muted);
+      line-height: 1.5;
     }
 
-    /* Views */
     .view {
       display: none;
-      animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation: fadeSlide 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
     .view.active {
       display: block;
     }
 
-    @keyframes slideIn {
-      from { opacity: 0; transform: translateY(16px); }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Input & Labels */
     .form-group {
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
 
     .input-label {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 10px;
-      font-size: 13px;
+      margin-bottom: 8px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-    }
-
-    .input-label span.badge {
-      text-transform: none;
-      font-size: 11px;
-      background: rgba(255,255,255,0.04);
-      padding: 2px 8px;
-      border-radius: 8px;
-      font-weight: 500;
     }
 
     .input-field {
       width: 100%;
-      padding: 16px 20px;
-      background: var(--bg);
-      border: 1.5px solid var(--border);
-      border-radius: 14px;
+      padding: 13px 15px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 12px;
       color: var(--text);
-      font-size: 15px;
+      font-size: 14px;
       font-family: inherit;
-      transition: all 0.25s;
+      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
     }
 
     .input-field:focus {
       outline: none;
+      background: var(--surface);
       border-color: var(--border-focus);
-      box-shadow: 0 0 0 4px var(--accent-glow);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
     textarea.input-field {
-      min-height: 120px;
+      min-height: 112px;
       resize: vertical;
       line-height: 1.5;
     }
 
-    /* Buttons */
     .btn {
       width: 100%;
-      padding: 16px;
-      background: linear-gradient(135deg, var(--accent), #5633e0);
+      padding: 13px 16px;
+      background: var(--accent);
       border: none;
-      border-radius: 14px;
-      color: #fff;
-      font-size: 15px;
-      font-weight: 700;
+      border-radius: 12px;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
       cursor: pointer;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      transition: all 0.25s;
+      gap: 8px;
+      transition: background 0.2s, transform 0.12s;
       font-family: inherit;
     }
 
     .btn:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 10px 24px var(--accent-glow);
-      background: linear-gradient(135deg, var(--accent-hover), #633fed);
+      background: var(--accent-hover);
     }
 
     .btn:active {
-      transform: translateY(0);
+      transform: scale(0.985);
+    }
+
+    .btn svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
     }
 
     .btn-secondary {
-      background: var(--surface-card);
-      border: 1.5px solid var(--border);
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
       color: var(--text);
     }
 
     .btn-secondary:hover {
-      background: var(--surface-card-hover);
-      box-shadow: none;
-      border-color: var(--text-muted);
+      background: var(--surface-hover);
     }
 
     .btn-danger {
-      background: rgba(255, 77, 109, 0.1);
-      border: 1.5px solid rgba(255, 77, 109, 0.2);
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
       color: var(--error);
     }
 
     .btn-danger:hover {
       background: var(--error);
-      color: #fff;
-      box-shadow: 0 10px 24px var(--error-glow);
+      color: #ffffff;
     }
 
-    /* Toggle Option */
     .toggle-container {
       display: flex;
-      gap: 6px;
-      background: var(--bg);
-      border-radius: 14px;
-      padding: 6px;
-      margin-bottom: 24px;
+      gap: 4px;
+      background: var(--surface-muted);
+      border-radius: 12px;
+      padding: 4px;
+      margin-bottom: 20px;
       border: 1px solid var(--border);
     }
 
     .toggle-opt {
       flex: 1;
-      padding: 12px 0;
+      padding: 9px 10px;
       text-align: center;
-      border-radius: 10px;
+      border-radius: 9px;
       cursor: pointer;
-      font-size: 14px;
-      font-weight: 600;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--text-muted);
-      transition: all 0.25s;
+      transition: all 0.2s;
       user-select: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .toggle-opt svg {
+      width: 15px;
+      height: 15px;
     }
 
     .toggle-opt.active {
-      background: var(--accent);
-      color: #fff;
-      box-shadow: 0 4px 16px var(--accent-glow);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
-    /* Pair / QR display */
     .display-box {
-      background: var(--bg);
-      border: 1.5px solid var(--border);
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
       border-radius: 14px;
       padding: 20px;
       text-align: center;
-      margin-bottom: 20px;
-      font-size: 15px;
-      min-height: 60px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: var(--text-muted);
+      min-height: 64px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
     .qr-box {
-      background: var(--bg);
-      border: 1.5px solid var(--border);
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 30px 20px;
+      padding: 24px 18px;
       text-align: center;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
       display: none;
     }
 
     .qr-box img {
-      max-width: 220px;
+      max-width: 210px;
       border-radius: 12px;
-      margin-bottom: 18px;
-      background: #fff;
+      margin: 0 auto 16px;
+      background: #ffffff;
       padding: 10px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
     }
 
     .instructions {
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--text-muted);
       text-align: left;
-      line-height: 1.8;
+      line-height: 1.7;
       max-width: 320px;
       margin: 0 auto;
     }
 
     .instructions div {
-      margin-bottom: 6px;
+      margin-bottom: 4px;
     }
 
-    /* Dashboard Layout */
     .status-badge {
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 14px 20px;
-      background: rgba(0, 230, 128, 0.08);
-      border: 1px solid rgba(0, 230, 128, 0.15);
-      border-radius: 14px;
-      margin-bottom: 30px;
+      padding: 12px 16px;
+      background: var(--success-bg);
+      border: 1px solid var(--success-border);
+      border-radius: 12px;
+      margin-bottom: 20px;
       color: var(--success);
       font-weight: 600;
-      font-size: 14px;
+      font-size: 13.5px;
     }
-    
-    .status-badge i {
-      font-size: 18px;
+
+    .status-badge svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
     }
 
     .actions-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 14px;
-      margin-top: 30px;
+      gap: 12px;
+      margin-top: 22px;
     }
 
-    /* Cards */
     .card {
-      background: var(--surface-card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 20px;
-      margin-bottom: 20px;
+      padding: 18px;
+      margin-bottom: 14px;
     }
 
     .card-title {
-      font-size: 14px;
-      font-weight: 700;
-      margin-bottom: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 10px;
       display: flex;
       align-items: center;
       gap: 8px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #b7a9f0;
+      color: var(--text);
+    }
+
+    .card-title svg {
+      width: 15px;
+      height: 15px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .card-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 8px;
+      line-height: 1.45;
     }
 
     .cmd-list {
       list-style: none;
-      font-family: 'JetBrains Mono', monospace;
+      font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
       font-size: 12px;
-      line-height: 1.8;
+      line-height: 1.85;
+      color: var(--text-muted);
     }
 
     .cmd-list li span {
-      color: var(--accent-hover);
+      color: var(--accent);
       font-weight: 600;
     }
 
-    /* Indicators */
-    .success-text { color: var(--success); font-weight: 800; font-size: 20px; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace; }
-    .error-text { color: var(--error); font-size: 13px; font-weight: 500; }
-    .spinner { display: none; text-align: center; margin: 20px 0; }
-    .spinner i { font-size: 24px; color: var(--accent); animation: spin 0.8s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    .success-text {
+      color: var(--success);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: 0.08em;
+      font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    }
+
+    .feedback-ok {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--success);
+    }
+
+    .error-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--error);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .spinner {
+      display: none;
+      text-align: center;
+      margin: 18px 0;
+    }
+
+    .spinner-ring {
+      display: inline-block;
+      width: 22px;
+      height: 22px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
 
     .footer {
       text-align: center;
-      margin-top: 32px;
+      margin-top: 28px;
       font-size: 11px;
       color: var(--text-muted);
-      letter-spacing: 0.5px;
+      letter-spacing: 0.03em;
     }
-    
+
     .footer span {
-      color: var(--accent);
+      color: var(--text);
       font-weight: 600;
+    }
+
+    @media (max-width: 520px) {
+      .container {
+        padding: 28px 20px;
+        border-radius: 20px;
+      }
+      .actions-grid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
@@ -400,7 +479,12 @@
   <div class="container">
     <div class="header">
       <div class="logo-container">
-        <div class="logo"><i class="fab fa-whatsapp"></i></div>
+        <div class="logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H10.2L5.5 19.5V16H7.5A2.5 2.5 0 0 1 5 13.5v-7Z" />
+            <path d="M9.2 10h5.6" />
+          </svg>
+        </div>
         <div class="logo-pulse" id="statusPulse"></div>
       </div>
       <h1 id="mainTitle">MboWazap Console</h1>
@@ -410,24 +494,44 @@
     <!-- VIEW 1: ENTER PHONE NUMBER -->
     <div class="view active" id="viewLogin">
       <div class="form-group">
-        <label class="input-label">Numéro WhatsApp de l'Entreprise</label>
+        <label class="input-label" for="loginNumber">Numéro WhatsApp de l'Entreprise</label>
         <input type="text" id="loginNumber" class="input-field" placeholder="Ex: 237653683174" value="">
       </div>
-      <button class="btn" id="btnAccess"><i class="fas fa-sign-in-alt"></i> Accéder au Dashboard</button>
-      <div class="spinner" id="loginSpinner"><i class="fas fa-circle-notch"></i></div>
+      <button class="btn" id="btnAccess">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+        </svg>
+        Accéder au Dashboard
+      </button>
+      <div class="spinner" id="loginSpinner"><span class="spinner-ring"></span></div>
       <div id="loginFeedback" style="text-align: center; margin-top: 14px;"></div>
     </div>
 
     <!-- VIEW 2: LINK DEVICE (PAIRING / QR) -->
     <div class="view" id="viewLink">
       <div class="toggle-container">
-        <div class="toggle-opt active" data-mode="pair" id="optPair"><i class="fas fa-key"></i>&nbsp; Code de Jumelage</div>
-        <div class="toggle-opt" data-mode="qr" id="optQr"><i class="fas fa-qrcode"></i>&nbsp; QR Code</div>
+        <div class="toggle-opt active" data-mode="pair" id="optPair">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="15" r="4" /><path d="m10.85 12.15 7.65-7.65" /><path d="m16 7 2 2" /><path d="m18.5 4.5 2 2" />
+          </svg>
+          Code de Jumelage
+        </div>
+        <div class="toggle-opt" data-mode="qr" id="optQr">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" /><rect x="14" y="3.5" width="6.5" height="6.5" rx="1" /><rect x="3.5" y="14" width="6.5" height="6.5" rx="1" /><path d="M14 14h2.5v2.5H14zM18 14h2.5M14 20.5h6.5M18 17.5v3" />
+          </svg>
+          QR Code
+        </div>
       </div>
 
       <div id="pairSection">
         <div class="display-box" id="pairCodeDisplay">Votre code apparaîtra ici</div>
-        <button class="btn" id="btnGenPair"><i class="fas fa-sync-alt"></i> Générer le Code</button>
+        <button class="btn" id="btnGenPair">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-15.5-6.36L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 15.5 6.36L21 16" /><path d="M21 21v-5h-5" />
+          </svg>
+          Générer le Code
+        </button>
       </div>
 
       <div id="qrSection" class="qr-box">
@@ -435,36 +539,58 @@
         <div class="instructions" id="qrInstructions">Scannez ce code QR avec votre téléphone</div>
       </div>
 
-      <div class="spinner" id="linkSpinner"><i class="fas fa-circle-notch"></i></div>
-      
-      <button class="btn btn-secondary" id="btnBackToLogin" style="margin-top: 16px;"><i class="fas fa-arrow-left"></i> Retour</button>
+      <div class="spinner" id="linkSpinner"><span class="spinner-ring"></span></div>
+
+      <button class="btn btn-secondary" id="btnBackToLogin" style="margin-top: 14px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 12H5" /><path d="m11 6-6 6 6 6" />
+        </svg>
+        Retour
+      </button>
     </div>
 
     <!-- VIEW 3: CONFIGURATION DASHBOARD -->
     <div class="view" id="viewDashboard">
       <div class="status-badge" id="statusBadge">
-        <i class="fas fa-check-circle"></i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" /><path d="m8.5 12.5 2.5 2.5 4.5-5" />
+        </svg>
         <span>Connecté avec succès à WhatsApp</span>
       </div>
 
       <div class="card">
-        <div class="card-title"><i class="fas fa-robot"></i> Personnalité de l'Assistant (AI Prompt)</div>
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="6.5" width="16" height="12" rx="3" /><path d="M12 3.5v3" /><circle cx="9.25" cy="12.5" r="1" fill="currentColor" stroke="none" /><circle cx="14.75" cy="12.5" r="1" fill="currentColor" stroke="none" />
+          </svg>
+          Personnalité de l'Assistant (AI Prompt)
+        </div>
         <textarea id="configPrompt" class="input-field" placeholder="Ex: Vous êtes l'assistant de M. Tchuekam. Soyez poli, précis, et guidez le client vers l'achat du service..."></textarea>
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
+        <div class="card-hint">
           Laissez vide pour utiliser la personnalité par défaut (Davila AI).
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title"><i class="fas fa-database"></i> Base de Connaissances & FAQ</div>
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="12" cy="6" rx="7.5" ry="3" /><path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" /><path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+          </svg>
+          Base de Connaissances & FAQ
+        </div>
         <textarea id="configKnowledge" class="input-field" placeholder="Ex: Horaires: Lun-Sam 8h-18h. Prix Starter: 25k FCFA. Notre clinique se trouve à Bastos..."></textarea>
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
+        <div class="card-hint">
           Téléversez vos informations d'entreprise, listes de prix et questions fréquentes.
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title"><i class="fas fa-terminal"></i> Commandes du Bot</div>
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="5 8 10 12 5 16" /><line x1="12" y1="16" x2="19" y2="16" />
+          </svg>
+          Commandes du Bot
+        </div>
         <ul class="cmd-list">
           <li><span>.menu</span> - Affiche le menu d'administration sur WhatsApp</li>
           <li><span>.owner</span> - Donne les contacts du propriétaire</li>
@@ -473,11 +599,21 @@
       </div>
 
       <div class="actions-grid">
-        <button class="btn" id="btnSaveConfig"><i class="fas fa-save"></i> Enregistrer</button>
-        <button class="btn btn-danger" id="btnDisconnect"><i class="fas fa-unlink"></i> Déconnecter</button>
+        <button class="btn" id="btnSaveConfig">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12.5 9.5 17 19 7.5" />
+          </svg>
+          Enregistrer
+        </button>
+        <button class="btn btn-danger" id="btnDisconnect">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" />
+          </svg>
+          Déconnecter
+        </button>
       </div>
 
-      <div class="spinner" id="dashSpinner"><i class="fas fa-circle-notch"></i></div>
+      <div class="spinner" id="dashSpinner"><span class="spinner-ring"></span></div>
       <div id="dashFeedback" style="text-align: center; margin-top: 14px;"></div>
     </div>
 
@@ -498,7 +634,6 @@
         .replace(/'/g, '&#39;');
     }
 
-    // Switch views
     function showView(viewId) {
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
       document.getElementById(viewId).classList.add('active');
@@ -518,14 +653,13 @@
       }
     }
 
-    // Access Button handler
     document.getElementById('btnAccess').addEventListener('click', async () => {
       const num = document.getElementById('loginNumber').value.trim().replace(/[^0-9]/g, '');
       const feedback = document.getElementById('loginFeedback');
       const spinner = document.getElementById('loginSpinner');
 
       if (!num || num.length < 8) {
-        feedback.innerHTML = '<span class="error-text"><i class="fas fa-exclamation-triangle"></i> Entrez un numéro valide sans espaces ni "+"</span>';
+        feedback.innerHTML = '<span class="error-text">Entrez un numéro valide sans espaces ni "+"</span>';
         return;
       }
 
@@ -548,13 +682,12 @@
           resetLinkView();
         }
       } catch (err) {
-        feedback.innerHTML = '<span class="error-text"><i class="fas fa-exclamation-triangle"></i> ' + (err && err.message ? err.message : 'Erreur de connexion avec le serveur.') + '</span>';
+        feedback.innerHTML = '<span class="error-text">' + escapeHtml(err && err.message ? err.message : 'Erreur de connexion avec le serveur.') + '</span>';
       } finally {
         spinner.style.display = 'none';
       }
     });
 
-    // Toggle Mode QR / Pairing
     document.getElementById('optPair').addEventListener('click', () => switchLinkMode('pair'));
     document.getElementById('optQr').addEventListener('click', () => switchLinkMode('qr'));
 
@@ -587,7 +720,6 @@
       showView('viewLogin');
     });
 
-    // Generate Pairing Code
     document.getElementById('btnGenPair').addEventListener('click', async () => {
       const display = document.getElementById('pairCodeDisplay');
       const spinner = document.getElementById('linkSpinner');
@@ -605,18 +737,17 @@
         const data = await res.json();
         if (data.code) {
           display.innerHTML = '<span class="success-text">' + escapeHtml(data.code) + '</span>';
-          startStatusPolling(); // start checking connection
+          startStatusPolling();
         } else {
-          display.innerHTML = '<span class="error-text"><i class="fas fa-exclamation-circle"></i> ' + escapeHtml(data.error || 'Erreur inconnue') + '</span>';
+          display.innerHTML = '<span class="error-text">' + escapeHtml(data.error || 'Erreur inconnue') + '</span>';
         }
       } catch (err) {
-        display.innerHTML = '<span class="error-text"><i class="fas fa-exclamation-circle"></i> ' + escapeHtml(err.message || 'Impossible de joindre le serveur') + '</span>';
+        display.innerHTML = '<span class="error-text">' + escapeHtml(err.message || 'Impossible de joindre le serveur') + '</span>';
       } finally {
         spinner.style.display = 'none';
       }
     });
 
-    // Fetch QR code
     async function fetchQR(showSpinner = true) {
       const qrImage = document.getElementById('qrImage');
       const inst = document.getElementById('qrInstructions');
@@ -645,7 +776,7 @@
         if (data.error && data.error.includes('Already Connected')) {
           stopQRPolling();
           showView('viewLogin');
-          document.getElementById('loginFeedback').innerHTML = '<span class="success-text" style="font-size: 13px;"><i class="fas fa-check-circle"></i> Appareil connecté ! Veuillez entrer son numéro pour configurer.</span>';
+          document.getElementById('loginFeedback').innerHTML = '<span class="feedback-ok">Appareil connecté ! Veuillez entrer son numéro pour configurer.</span>';
         }
       } catch (err) {
         qrImage.style.display = 'none';
@@ -655,7 +786,6 @@
       }
     }
 
-    // Load custom configuration
     async function loadDashboardConfig() {
       try {
         const res = await fetch('/api/config?number=' + currentNumber);
@@ -667,7 +797,6 @@
       }
     }
 
-    // Save Configuration
     document.getElementById('btnSaveConfig').addEventListener('click', async () => {
       const feedback = document.getElementById('dashFeedback');
       const spinner = document.getElementById('dashSpinner');
@@ -689,7 +818,7 @@
         });
         const data = await res.json();
         if (data.success) {
-          feedback.innerHTML = '<span class="success-text" style="font-size: 13px;"><i class="fas fa-check-circle"></i> Configuration enregistrée !</span>';
+          feedback.innerHTML = '<span class="feedback-ok">Configuration enregistrée !</span>';
           setTimeout(() => feedback.innerHTML = '', 3000);
         } else {
           feedback.innerHTML = '<span class="error-text">' + escapeHtml(data.error || 'Erreur lors de la sauvegarde') + '</span>';
@@ -701,7 +830,6 @@
       }
     });
 
-    // Disconnect Action
     document.getElementById('btnDisconnect').addEventListener('click', async () => {
       if (!confirm('Voulez-vous vraiment déconnecter votre bot WhatsApp ? Vos configurations resteront, mais le bot cessera de répondre.')) return;
 
@@ -727,7 +855,6 @@
       }
     });
 
-    // Status polling for QR/Pair code validation
     function startStatusPolling() {
       stopQRPolling();
       qrPollInterval = setInterval(async () => {

@@ -147,7 +147,7 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
                 const html = getLandingHtml();
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
-                    'Cache-Control': 'public, max-age=60',
+                    'Cache-Control': 'no-cache, must-revalidate',
                 });
                 res.end(html);
             } catch (e) {
