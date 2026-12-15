@@ -2,9 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
-import { Bell, LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  BellSvg,
+  ChevronRightSvg,
+  LogOutSvg,
+  MenuSvg,
+  SearchSvg,
+  SettingsSvg,
+  UserSvg,
+} from "@/components/icons/app-svg";
 import {
   Avatar,
   AvatarFallback,
@@ -43,23 +53,18 @@ function getPageTitleKey(pathname: string): string {
 }
 
 interface HeaderProps {
-  /** Wired to the shell's drawer state. Used only on mobile — the
-   *  hamburger button is hidden on lg+. */
   onOpenSidebar?: () => void;
+  onOpenCommand?: () => void;
 }
 
-import { useTranslations } from "next-intl";
-
-export function Header({ onOpenSidebar }: HeaderProps) {
+export function Header({ onOpenSidebar, onOpenCommand }: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
   const unreadNotifications = useUnreadNotifications();
   const titleKey = getPageTitleKey(pathname);
-  const firstName =
-    profile?.full_name?.trim().split(/\s+/)[0] ||
-    profile?.email?.split("@")[0] ||
-    "";
+  const isInboxRoute = pathname.startsWith("/inbox");
+  const isNotificationsActive = pathname.startsWith("/notifications");
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
@@ -67,111 +72,140 @@ export function Header({ onOpenSidebar }: HeaderProps) {
     "U";
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/85 px-3.5 backdrop-blur-xl sm:px-4 lg:px-6">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/80 px-3.5 backdrop-blur-xl sm:px-5 lg:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
-        {/* Tactile circular menu pill — mobile only. 40×40 hit target. */}
         <button
           type="button"
           onClick={onOpenSidebar}
           aria-label={t("openMenu")}
-          className="tap-press flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-xs transition-colors hover:bg-muted hover:text-foreground lg:hidden"
+          className="tap-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:hidden"
         >
-          <Menu className="h-[18px] w-[18px]" />
+          <MenuSvg className="h-[18px] w-[18px]" />
         </button>
-        <div className="min-w-0">
-          {pathname === "/dashboard" && firstName ? (
-            <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg lg:font-semibold">
-              <span className="lg:hidden">Hey, {firstName}</span>
-              <span className="hidden lg:inline">{t(titleKey as string)}</span>
-            </h1>
-          ) : (
-            <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg lg:font-semibold">
+
+        {/* Quiet breadcrumb on pages that already render a primary <h1>;
+            clear heading on Inbox which owns a full-bleed split view. */}
+        {isInboxRoute ? (
+          <h1 className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+            {t(titleKey as string)}
+          </h1>
+        ) : (
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px]">
+            <Link
+              href="/dashboard"
+              className="hidden font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline"
+            >
+              MboWazap
+            </Link>
+            <ChevronRightSvg className="hidden h-3.5 w-3.5 text-muted-foreground/60 sm:block" />
+            <span className="truncate font-semibold text-foreground">
               {t(titleKey as string)}
-            </h1>
-          )}
-        </div>
+            </span>
+          </nav>
+        )}
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-2">
+        {/* Quick Command / Spotlight trigger */}
+        {onOpenCommand && (
+          <button
+            type="button"
+            onClick={onOpenCommand}
+            aria-label="Open command menu"
+            className="tap-press flex h-9 items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <SearchSvg className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t("searchPlaceholder")}</span>
+            <kbd className="hidden rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline">
+              ⌘K
+            </kbd>
+          </button>
+        )}
+
+        {/* Canonical Notifications Bell — single location across desktop & mobile */}
         <Link
           href="/notifications"
           aria-label={t("notifications")}
-          className="tap-press relative flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:hidden"
+          className={cn(
+            "tap-press relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors",
+            isNotificationsActive
+              ? "border-primary/40 bg-primary-soft text-primary"
+              : "border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
         >
-          <Bell className="h-4 w-4" />
+          <BellSvg className="h-4 w-4" />
           {unreadNotifications > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold text-primary-foreground">
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold text-primary-foreground tabular-nums">
               {unreadNotifications > 9 ? "9+" : unreadNotifications}
             </span>
           )}
         </Link>
+
         <ModeToggle />
 
+        {/* Mobile-only account menu (desktop owns its single menu in Sidebar footer) */}
         <DropdownMenu>
-        <DropdownMenuTrigger
-          className="flex items-center gap-2 rounded-md px-1 py-1 transition-colors hover:bg-muted/70 focus:bg-muted/70 focus:outline-none data-popup-open:bg-muted/70 sm:gap-3 sm:pl-1 sm:pr-3"
-          aria-label={t("openAccountMenu")}
-        >
-          <Avatar className="size-8">
-            {profile?.avatar_url ? (
-              <AvatarImage
-                src={profile.avatar_url}
-                alt={profile.full_name ?? t("defaultAvatar")}
-              />
-            ) : null}
-            <AvatarFallback className="bg-primary/10 text-sm font-medium text-primary">
-              {initial}
-            </AvatarFallback>
-          </Avatar>
-          <span className="hidden text-sm font-medium text-foreground sm:inline">
-            {profile?.full_name ?? t("defaultUser")}
-          </span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          sideOffset={6}
-          className="min-w-56 bg-popover text-popover-foreground ring-border"
-        >
-          <div className="px-2 py-1.5">
-            <p className="truncate text-sm font-medium text-foreground">
-              {profile?.full_name ?? t("defaultUser")}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {profile?.email ?? ""}
-            </p>
-          </div>
-          <DropdownMenuSeparator className="bg-border" />
-          <DropdownMenuItem
-            render={
-              <Link
-                href="/settings?tab=profile"
-                className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
-              />
-            }
+          <DropdownMenuTrigger
+            className="flex items-center rounded-full p-0.5 transition-colors hover:bg-muted focus:outline-none lg:hidden"
+            aria-label={t("openAccountMenu")}
           >
-            <User className="size-4" />
-            {t("menuProfile")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={
-              <Link
-                href="/settings?tab=whatsapp"
-                className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
-              />
-            }
+            <Avatar className="size-8">
+              {profile?.avatar_url ? (
+                <AvatarImage
+                  src={profile.avatar_url}
+                  alt={profile.full_name ?? t("defaultAvatar")}
+                />
+              ) : null}
+              <AvatarFallback className="bg-primary-soft text-xs font-semibold text-primary">
+                {initial}
+              </AvatarFallback>
+            </Avatar>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={6}
+            className="min-w-56 bg-popover text-popover-foreground ring-border"
           >
-            <SettingsIcon className="size-4" />
-            {t("menuSettings")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator className="bg-border" />
-          <DropdownMenuItem
-            onClick={signOut}
-            className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
-          >
-            <LogOut className="size-4" />
-            {t("menuSignOut")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
+            <div className="px-2 py-1.5">
+              <p className="truncate text-sm font-medium text-foreground">
+                {profile?.full_name ?? t("defaultUser")}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {profile?.email ?? ""}
+              </p>
+            </div>
+            <DropdownMenuSeparator className="bg-border" />
+            <DropdownMenuItem
+              render={
+                <Link
+                  href="/settings?tab=profile"
+                  className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+                />
+              }
+            >
+              <UserSvg className="size-4" />
+              {t("menuProfile")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              render={
+                <Link
+                  href="/settings"
+                  className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+                />
+              }
+            >
+              <SettingsSvg className="size-4" />
+              {t("menuSettings")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="bg-border" />
+            <DropdownMenuItem
+              onClick={signOut}
+              className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+            >
+              <LogOutSvg className="size-4" />
+              {t("menuSignOut")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </header>
