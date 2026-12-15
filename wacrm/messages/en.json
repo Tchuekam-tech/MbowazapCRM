@@ -15,7 +15,7 @@
     "createAccount": "Create account"
   },
   "Sidebar": {
-    "title": "CRM Template for WhatsApp",
+    "title": "MboWazap",
     "primaryNav": "Primary",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
@@ -41,7 +41,11 @@
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
     "marketing": "Marketing Studio",
-    "jarvis": "Jarvis 24/7 AI"
+    "jarvis": "Jarvis 24/7 AI",
+    "groupCore": "Core",
+    "groupCrm": "CRM",
+    "groupGrowth": "Growth",
+    "groupAutomation": "Automation & AI"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -62,7 +66,8 @@
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
     "marketing": "Marketing Studio",
-    "jarvis": "Jarvis 24/7 AI"
+    "jarvis": "Jarvis 24/7 AI",
+    "searchPlaceholder": "Search or jump to…"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -150,7 +155,7 @@
   },
   "Inbox": {
     "page": {
-      "whatsappNotConnected": "WhatsApp® is not connected. Go to Settings to connect your account."
+      "whatsappNotConnected": "WhatsApp is not connected. Go to Settings to connect your account."
     },
     "conversationList": {
       "searchPlaceholder": "Search conversations...",
@@ -205,7 +210,7 @@
       "noCustomerMessages": "No customer messages"
     },
     "composer": {
-      "draftHint": "Tap the ✨ to draft a reply with AI — you can edit it before sending",
+      "draftHint": "Select AI Draft to compose a reply — you can edit it before sending",
       "sessionExpiredHint": "24-hour session expired. Use a template to re-engage.",
       "templates": "Templates",
       "readOnlyPlaceholder": "Read-only — viewers can browse but not reply",
@@ -865,7 +870,7 @@
   "Automations": {
     "list": {
       "title": "Automations",
-      "subtitle": "Build workflows that react to WhatsApp® events automatically.",
+      "subtitle": "Build workflows that react to WhatsApp events automatically.",
       "create": "Create Automation",
       "retry": "Retry",
       "templatesTitle": "Quick-start templates",
@@ -1691,7 +1696,8 @@
     },
     "groups": {
       "account": "Account",
-      "workspace": "Workspace"
+      "workspace": "Workspace",
+      "channels": "Channels & Messaging"
     },
     "profile": {
       "title": "Your profile",
@@ -1775,12 +1781,12 @@
       "permissionDeniedToast": "Your browser blocked notifications",
       "labels": {
         "fallbackTitle": "New message",
-        "image": "📷 Photo",
-        "audio": "🎤 Voice message",
-        "video": "🎬 Video",
-        "document": "📄 Document",
-        "location": "📍 Location",
-        "template": "📋 Template"
+        "image": "Photo",
+        "audio": "Voice message",
+        "video": "Video",
+        "document": "Document",
+        "location": "Location",
+        "template": "Template"
       }
     },
     "apiKeys": {

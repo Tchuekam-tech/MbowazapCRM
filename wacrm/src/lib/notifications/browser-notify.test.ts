@@ -161,12 +161,12 @@ describe("buildNotificationContent", () => {
 
   it("describes media types in plain words", () => {
     const cases: [NotifiableMessage["content_type"], string][] = [
-      ["image", "📷 Photo"],
-      ["audio", "🎤 Voice message"],
-      ["video", "🎬 Video"],
-      ["document", "📄 Document"],
-      ["location", "📍 Location"],
-      ["template", "📋 Template"],
+      ["image", "Photo"],
+      ["audio", "Voice message"],
+      ["video", "Video"],
+      ["document", "Document"],
+      ["location", "Location"],
+      ["template", "Template"],
     ];
     for (const [content_type, label] of cases) {
       expect(
@@ -184,7 +184,7 @@ describe("buildNotificationContent", () => {
         customerMsg({ content_type: "image", content_text: "the receipt" }),
         "Ada",
       ).body,
-    ).toBe("📷 Photo · the receipt");
+    ).toBe("Photo · the receipt");
   });
 
   it("uses the tapped option text for interactive replies", () => {
@@ -200,14 +200,14 @@ describe("buildNotificationContent", () => {
     const labels = {
       ...DEFAULT_NOTIFICATION_LABELS,
       fallbackTitle: "새 메시지",
-      audio: "🎤 음성 메시지",
+      audio: "음성 메시지",
     };
     const out = buildNotificationContent(
       customerMsg({ content_type: "audio", content_text: null }),
       null,
       labels,
     );
-    expect(out).toEqual({ title: "새 메시지", body: "🎤 음성 메시지" });
+    expect(out).toEqual({ title: "새 메시지", body: "음성 메시지" });
   });
 
   it("truncates long bodies to roughly the limit", () => {

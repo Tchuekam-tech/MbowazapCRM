@@ -15,7 +15,7 @@
     "createAccount": "Crear cuenta"
   },
   "Sidebar": {
-    "title": "Plantilla de CRM para WhatsApp",
+    "title": "MboWazap",
     "primaryNav": "Principal",
     "dashboard": "Panel",
     "inbox": "Bandeja de entrada",
@@ -41,7 +41,11 @@
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
     "marketing": "Estudio de Marketing",
-    "jarvis": "Jarvis IA 24/7"
+    "jarvis": "Jarvis IA 24/7",
+    "groupCore": "Principal",
+    "groupCrm": "CRM",
+    "groupGrowth": "Crecimiento",
+    "groupAutomation": "Automatización e IA"
   },
   "Header": {
     "dashboard": "Panel",
@@ -62,7 +66,8 @@
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
     "marketing": "Estudio de Marketing",
-    "jarvis": "Jarvis IA 24/7"
+    "jarvis": "Jarvis IA 24/7",
+    "searchPlaceholder": "Buscar o ir a…"
   },
   "ModeToggle": {
     "switchMode": "Cambiar al modo {mode}"
@@ -150,7 +155,7 @@
   },
   "Inbox": {
     "page": {
-      "whatsappNotConnected": "WhatsApp® no está conectado. Ve a Configuración para conectar tu cuenta."
+      "whatsappNotConnected": "WhatsApp no está conectado. Ve a Configuración para conectar tu cuenta."
     },
     "conversationList": {
       "searchPlaceholder": "Buscar conversaciones...",
@@ -205,7 +210,7 @@
       "noCustomerMessages": "Sin mensajes del cliente"
     },
     "composer": {
-      "draftHint": "Toca ✨ para redactar una respuesta con IA; puedes editarla antes de enviarla",
+      "draftHint": "Selecciona Borrador IA para redactar una respuesta; puedes editarla antes de enviarla",
       "sessionExpiredHint": "La sesión de 24 horas expiró. Usa una plantilla para retomar el contacto.",
       "templates": "Plantillas",
       "readOnlyPlaceholder": "Solo lectura: los observadores pueden navegar, pero no responder",
@@ -865,7 +870,7 @@
   "Automations": {
     "list": {
       "title": "Automatizaciones",
-      "subtitle": "Crea flujos de trabajo que reaccionan automáticamente a eventos de WhatsApp®.",
+      "subtitle": "Crea flujos de trabajo que reaccionan automáticamente a eventos de WhatsApp.",
       "create": "Crear automatización",
       "retry": "Reintentar",
       "templatesTitle": "Plantillas de inicio rápido",
@@ -1691,7 +1696,8 @@
     },
     "groups": {
       "account": "Cuenta",
-      "workspace": "Espacio de trabajo"
+      "workspace": "Espacio de trabajo",
+      "channels": "Canales y mensajería"
     },
     "profile": {
       "title": "Tu perfil",
@@ -1775,12 +1781,12 @@
       "permissionDeniedToast": "Tu navegador bloqueó las notificaciones",
       "labels": {
         "fallbackTitle": "Nuevo mensaje",
-        "image": "📷 Foto",
-        "audio": "🎤 Mensaje de voz",
-        "video": "🎬 Video",
-        "document": "📄 Documento",
-        "location": "📍 Ubicación",
-        "template": "📋 Plantilla"
+        "image": "Foto",
+        "audio": "Mensaje de voz",
+        "video": "Video",
+        "document": "Documento",
+        "location": "Ubicación",
+        "template": "Plantilla"
       }
     },
     "apiKeys": {

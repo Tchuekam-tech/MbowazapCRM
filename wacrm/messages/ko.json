@@ -15,7 +15,7 @@
     "createAccount": "계정 만들기"
   },
   "Sidebar": {
-    "title": "WhatsApp용 CRM 템플릿",
+    "title": "MboWazap",
     "primaryNav": "기본 메뉴",
     "dashboard": "대시보드",
     "inbox": "인박스",
@@ -41,7 +41,11 @@
     "menuSettings": "설정",
     "menuSignOut": "로그아웃",
     "marketing": "마케팅 스튜디오",
-    "jarvis": "Jarvis 24/7 AI"
+    "jarvis": "Jarvis 24/7 AI",
+    "groupCore": "핵심",
+    "groupCrm": "CRM",
+    "groupGrowth": "성장",
+    "groupAutomation": "자동화 및 AI"
   },
   "Header": {
     "dashboard": "대시보드",
@@ -62,7 +66,8 @@
     "menuSettings": "설정",
     "menuSignOut": "로그아웃",
     "marketing": "마케팅 스튜디오",
-    "jarvis": "Jarvis 24/7 AI"
+    "jarvis": "Jarvis 24/7 AI",
+    "searchPlaceholder": "검색 또는 이동…"
   },
   "ModeToggle": {
     "switchMode": "{mode} 모드로 전환"
@@ -150,7 +155,7 @@
   },
   "Inbox": {
     "page": {
-      "whatsappNotConnected": "WhatsApp®이 연결되어 있지 않습니다. 설정으로 이동해 계정을 연결하세요."
+      "whatsappNotConnected": "WhatsApp이 연결되어 있지 않습니다. 설정으로 이동해 계정을 연결하세요."
     },
     "conversationList": {
       "searchPlaceholder": "대화 검색...",
@@ -205,7 +210,7 @@
       "noCustomerMessages": "고객 메시지 없음"
     },
     "composer": {
-      "draftHint": "✨를 눌러 AI로 답장 초안을 작성하세요 — 보내기 전에 수정할 수 있습니다",
+      "draftHint": "AI 초안을 선택해 답장을 작성하세요 — 보내기 전에 수정할 수 있습니다",
       "sessionExpiredHint": "24시간 세션이 만료되었습니다. 다시 연결하려면 템플릿을 사용하세요.",
       "templates": "템플릿",
       "readOnlyPlaceholder": "읽기 전용 — 뷰어는 열람만 가능하고 답장할 수 없습니다",
@@ -865,7 +870,7 @@
   "Automations": {
     "list": {
       "title": "자동화",
-      "subtitle": "WhatsApp® 이벤트에 자동으로 반응하는 워크플로를 만드세요.",
+      "subtitle": "WhatsApp 이벤트에 자동으로 반응하는 워크플로를 만드세요.",
       "create": "자동화 만들기",
       "retry": "다시 시도",
       "templatesTitle": "빠른 시작 템플릿",
@@ -1691,7 +1696,8 @@
     },
     "groups": {
       "account": "계정",
-      "workspace": "워크스페이스"
+      "workspace": "워크스페이스",
+      "channels": "채널 및 메시징"
     },
     "profile": {
       "title": "내 프로필",
@@ -1775,12 +1781,12 @@
       "permissionDeniedToast": "브라우저가 알림을 차단했습니다",
       "labels": {
         "fallbackTitle": "새 메시지",
-        "image": "📷 사진",
-        "audio": "🎤 음성 메시지",
-        "video": "🎬 동영상",
-        "document": "📄 문서",
-        "location": "📍 위치",
-        "template": "📋 템플릿"
+        "image": "사진",
+        "audio": "음성 메시지",
+        "video": "동영상",
+        "document": "문서",
+        "location": "위치",
+        "template": "템플릿"
       }
     },
     "apiKeys": {

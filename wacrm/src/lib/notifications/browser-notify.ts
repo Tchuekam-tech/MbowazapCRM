@@ -100,12 +100,12 @@ export interface NotificationLabels {
 
 export const DEFAULT_NOTIFICATION_LABELS: NotificationLabels = {
   fallbackTitle: "New message",
-  image: "📷 Photo",
-  audio: "🎤 Voice message",
-  video: "🎬 Video",
-  document: "📄 Document",
-  location: "📍 Location",
-  template: "📋 Template",
+  image: "Photo",
+  audio: "Voice message",
+  video: "Video",
+  document: "Document",
+  location: "Location",
+  template: "Template",
 };
 
 export interface NotificationContent {

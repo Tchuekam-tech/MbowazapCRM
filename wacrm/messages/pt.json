@@ -15,7 +15,7 @@
     "createAccount": "Criar conta"
   },
   "Sidebar": {
-    "title": "Modelo de CRM para WhatsApp",
+    "title": "MboWazap",
     "primaryNav": "Principal",
     "dashboard": "Painel",
     "inbox": "Caixa de entrada",
@@ -41,7 +41,11 @@
     "menuSettings": "Configurações",
     "menuSignOut": "Sair",
     "marketing": "Estúdio de Marketing",
-    "jarvis": "Jarvis IA 24/7"
+    "jarvis": "Jarvis IA 24/7",
+    "groupCore": "Principal",
+    "groupCrm": "CRM",
+    "groupGrowth": "Crescimento",
+    "groupAutomation": "Automação e IA"
   },
   "Header": {
     "dashboard": "Painel",
@@ -62,7 +66,8 @@
     "menuSettings": "Configurações",
     "menuSignOut": "Sair",
     "marketing": "Estúdio de Marketing",
-    "jarvis": "Jarvis IA 24/7"
+    "jarvis": "Jarvis IA 24/7",
+    "searchPlaceholder": "Buscar ou ir para…"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
@@ -150,7 +155,7 @@
   },
   "Inbox": {
     "page": {
-      "whatsappNotConnected": "O WhatsApp® não está conectado. Vá em Configurações para conectar sua conta."
+      "whatsappNotConnected": "O WhatsApp não está conectado. Vá em Configurações para conectar sua conta."
     },
     "conversationList": {
       "searchPlaceholder": "Buscar conversas...",
@@ -205,7 +210,7 @@
       "noCustomerMessages": "Nenhuma mensagem do cliente"
     },
     "composer": {
-      "draftHint": "Toque em ✨ para redigir uma resposta com IA — você pode editá-la antes de enviar",
+      "draftHint": "Selecione Rascunho IA para redigir uma resposta — você pode editá-la antes de enviar",
       "sessionExpiredHint": "A sessão de 24 horas expirou. Use um modelo para retomar o contato.",
       "templates": "Modelos",
       "readOnlyPlaceholder": "Somente leitura — visualizadores podem navegar, mas não responder",
@@ -865,7 +870,7 @@
   "Automations": {
     "list": {
       "title": "Automações",
-      "subtitle": "Crie fluxos de trabalho que reagem automaticamente a eventos do WhatsApp®.",
+      "subtitle": "Crie fluxos de trabalho que reagem automaticamente a eventos do WhatsApp.",
       "create": "Criar automação",
       "retry": "Tentar novamente",
       "templatesTitle": "Modelos para começar rápido",
@@ -1691,7 +1696,8 @@
     },
     "groups": {
       "account": "Conta",
-      "workspace": "Espaço de trabalho"
+      "workspace": "Espaço de trabalho",
+      "channels": "Canais e mensagens"
     },
     "profile": {
       "title": "Seu perfil",
@@ -1775,12 +1781,12 @@
       "permissionDeniedToast": "Seu navegador bloqueou as notificações",
       "labels": {
         "fallbackTitle": "Nova mensagem",
-        "image": "📷 Foto",
-        "audio": "🎤 Mensagem de voz",
-        "video": "🎬 Vídeo",
-        "document": "📄 Documento",
-        "location": "📍 Localização",
-        "template": "📋 Modelo"
+        "image": "Foto",
+        "audio": "Mensagem de voz",
+        "video": "Vídeo",
+        "document": "Documento",
+        "location": "Localização",
+        "template": "Modelo"
       }
     },
     "apiKeys": {

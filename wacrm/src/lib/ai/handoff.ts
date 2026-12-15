@@ -11,7 +11,7 @@ const MAX_QUOTE_LEN = 160
  * can't fail or add latency to the handoff.
  *
  * Reads as, e.g.:
- *   "🤖 AI agent handed off after 2 replies. Last customer message:
+ *   "AI agent handed off after 2 replies. Last customer message:
  *    “can I speak to a manager about my refund?”"
  *
  * `replyCount` is the bot's auto-reply tally for the thread (0 when it
@@ -32,7 +32,7 @@ export function buildHandoffSummary(args: {
       ? 'without replying'
       : `after ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
 
-  const base = `🤖 AI agent handed off ${replies}.`
+  const base = `AI agent handed off ${replies}.`
 
   if (!lastCustomer) return base
 
