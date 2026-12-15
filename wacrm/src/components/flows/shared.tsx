@@ -118,37 +118,37 @@ export const NODE_META: Record<
   send_list: {
     slugSeed: 'Send list',
     icon: ListPlus,
-    color: 'text-indigo-400',
+    color: 'text-sky-600 dark:text-sky-400',
     category: 'messaging',
   },
   send_media: {
     slugSeed: 'Send media',
     icon: Paperclip,
-    color: 'text-cyan-400',
+    color: 'text-teal-600 dark:text-teal-400',
     category: 'messaging',
   },
   collect_input: {
     slugSeed: 'Collect input',
     icon: Inbox,
-    color: 'text-teal-400',
+    color: 'text-emerald-600 dark:text-emerald-400',
     category: 'logic',
   },
   condition: {
     slugSeed: 'If / else',
     icon: GitFork,
-    color: 'text-fuchsia-400',
+    color: 'text-amber-600 dark:text-amber-400',
     category: 'logic',
   },
   set_tag: {
     slugSeed: 'Tag contact',
     icon: Tag,
-    color: 'text-pink-400',
+    color: 'text-blue-600 dark:text-blue-400',
     category: 'logic',
   },
   handoff: {
     slugSeed: 'Handoff to agent',
     icon: UserPlus,
-    color: 'text-amber-400',
+    color: 'text-rose-600 dark:text-rose-400',
     category: 'flow',
   },
   end: {
@@ -187,16 +187,16 @@ export function groupNodeTypesByCategory(
 // ============================================================
 
 const NODE_HUE: Record<NodeType, { l: number; c: number; h: number }> = {
-  start: { l: 0.62, c: 0.13, h: 162 }, // emerald — the start, echoes WhatsApp green
-  send_message: { l: 0.6, c: 0.18, h: 293 }, // violet — the workhorse
-  send_buttons: { l: 0.62, c: 0.16, h: 254 }, // cobalt
-  send_list: { l: 0.62, c: 0.15, h: 277 }, // indigo
-  send_media: { l: 0.65, c: 0.12, h: 210 }, // sky
-  collect_input: { l: 0.65, c: 0.1, h: 185 }, // teal — capture
-  condition: { l: 0.72, c: 0.15, h: 65 }, // amber — a fork in the road
-  set_tag: { l: 0.65, c: 0.15, h: 350 }, // pink
-  handoff: { l: 0.65, c: 0.17, h: 16 }, // rose — hands off
-  end: { l: 0.55, c: 0.01, h: 260 }, // neutral grey — terminal
+  start: { l: 0.56, c: 0.14, h: 158 }, // forest emerald — start
+  send_message: { l: 0.56, c: 0.19, h: 254 }, // apple blue — primary message
+  send_buttons: { l: 0.58, c: 0.14, h: 222 }, // sky slate
+  send_list: { l: 0.56, c: 0.12, h: 205 }, // azure
+  send_media: { l: 0.56, c: 0.11, h: 185 }, // ocean teal
+  collect_input: { l: 0.58, c: 0.12, h: 168 }, // seafoam
+  condition: { l: 0.64, c: 0.15, h: 60 }, // bronze amber — branch
+  set_tag: { l: 0.58, c: 0.13, h: 240 }, // steel blue
+  handoff: { l: 0.6, c: 0.17, h: 22 }, // warm coral — human handoff
+  end: { l: 0.52, c: 0.01, h: 260 }, // neutral slate — terminal
 };
 
 export interface NodeColors {

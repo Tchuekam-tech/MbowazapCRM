@@ -1,19 +1,18 @@
 "use client";
 
+import type { ComponentType } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
 import {
-  Bell,
-  BrainCircuit,
   CheckCheck,
   Loader2,
   ShieldAlert,
-  Sparkles,
   UserPlus,
 } from "lucide-react";
+import { BellSvg, IntelligenceSvg, SparkPulseSvg } from "@/components/icons/app-svg";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -24,10 +23,10 @@ let notificationsPageChannelSeq = 0;
 
 // Icon per notification type — includes Jarvis 24/7 AI alert types added in
 // migration 052 alongside classic conversation assignment alerts.
-const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
+const TYPE_ICON: Record<Notification["type"], ComponentType<{ className?: string }>> = {
   conversation_assigned: UserPlus,
-  jarvis_alert: Sparkles,
-  jarvis_briefing: BrainCircuit,
+  jarvis_alert: SparkPulseSvg,
+  jarvis_briefing: IntelligenceSvg,
   jarvis_approval_needed: ShieldAlert,
 };
 
@@ -211,9 +210,9 @@ export default function NotificationsPage() {
       </div>
 
       {notifications.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <Bell className="h-6 w-6 text-primary" />
+        <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft">
+            <BellSvg className="h-6 w-6 text-primary" />
           </div>
           <p className="mt-3 text-sm font-medium text-foreground">
             {t("emptyTitle")}
@@ -225,7 +224,7 @@ export default function NotificationsPage() {
       ) : (
         <ul className="space-y-2">
           {notifications.map((n) => {
-            const Icon = TYPE_ICON[n.type] ?? Bell;
+            const Icon = TYPE_ICON[n.type] ?? BellSvg;
             const isUnread = !n.read_at;
             return (
               <li key={n.id}>

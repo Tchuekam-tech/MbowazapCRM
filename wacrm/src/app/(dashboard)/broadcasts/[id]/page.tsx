@@ -330,7 +330,7 @@ export default function BroadcastDetailPage() {
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
     { label: t('stats.delivered'), value: broadcast.delivered_count, color: 'bg-teal-500' },
     { label: t('stats.read'), value: broadcast.read_count, color: 'bg-blue-500' },
-    { label: t('stats.replied'), value: broadcast.replied_count, color: 'bg-indigo-500' },
+    { label: t('stats.replied'), value: broadcast.replied_count, color: 'bg-sky-500' },
   ];
 
   return (
@@ -371,7 +371,7 @@ export default function BroadcastDetailPage() {
             funnel inconsistent. */}
         {confirmDelete ? (
           <div className="flex items-center gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm">
-            <span className="text-red-300">{t('deletePrompt')}</span>
+            <span className="text-rose-700 dark:text-rose-300">{t('deletePrompt')}</span>
             <Button
               variant="outline"
               size="sm"
@@ -493,7 +493,7 @@ export default function BroadcastDetailPage() {
           value={broadcast.replied_count}
           total={broadcast.total_recipients}
           icon={<MessageCircle className="h-4 w-4" />}
-          color="bg-indigo-500/10 text-indigo-400"
+          color="bg-sky-500/10 text-sky-700 dark:text-sky-400"
         />
         <StatCard
           label={t('stats.failed')}
