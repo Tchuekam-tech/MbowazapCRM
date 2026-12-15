@@ -18,7 +18,7 @@ import { useTranslations } from 'next-intl'
 export function PipelineDonut({ data, loading, currency }: PipelineDonutProps) {
   const t = useTranslations('Dashboard.pipelineDonut')
   return (
-    <section className="flex h-full flex-col rounded-xl border border-border bg-card">
+    <section className="apple-card flex h-full flex-col rounded-2xl border border-border/80 bg-card">
       <header className="border-b border-border px-5 py-4">
         <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -73,7 +73,7 @@ function Donut({ data, currency }: { data: PipelineDonutData; currency: string }
   const t = useTranslations('Dashboard.pipelineDonut')
   const size = 200
   const r = 80
-  const ringWidth = 18
+  const ringWidth = 14
   const cx = size / 2
   const cy = size / 2
 

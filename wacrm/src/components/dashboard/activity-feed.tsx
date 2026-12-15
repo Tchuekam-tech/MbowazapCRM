@@ -2,19 +2,12 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import {
-  MessageSquare,
-  UserPlus,
-  Briefcase,
-  Radio,
-  Zap,
-  Inbox,
-} from 'lucide-react'
-import type { ComponentType } from 'react'
+import { Inbox } from 'lucide-react'
 import type { ActivityItem, ActivityKind } from '@/lib/dashboard/types'
 import { cn } from '@/lib/utils'
 import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
+import { useTranslations } from 'next-intl'
 
 interface ActivityFeedProps {
   items: ActivityItem[] | null
@@ -24,27 +17,16 @@ interface ActivityFeedProps {
 const PAGE_SIZES = [5, 10, 20, 50] as const
 type PageSize = (typeof PAGE_SIZES)[number]
 
-interface KindTheme {
-  icon: ComponentType<{ className?: string }>
-  /** Tailwind classes for the round icon badge + label color. */
-  badge: string
+const KIND_DOT: Record<ActivityKind, string> = {
+  message: 'bg-primary',
+  contact: 'bg-emerald-500',
+  deal: 'bg-sky-500',
+  broadcast: 'bg-amber-500',
+  automation: 'bg-muted-foreground',
 }
-
-const KIND_THEME: Record<ActivityKind, KindTheme> = {
-  message: { icon: MessageSquare, badge: 'bg-blue-500/10 text-blue-400' },
-  contact: { icon: UserPlus, badge: 'bg-primary/10 text-primary' },
-  deal: { icon: Briefcase, badge: 'bg-primary/10 text-primary' },
-  broadcast: { icon: Radio, badge: 'bg-amber-500/10 text-amber-400' },
-  automation: { icon: Zap, badge: 'bg-rose-500/10 text-rose-400' },
-}
-
-import { useTranslations } from 'next-intl'
 
 export function ActivityFeed({ items, loading }: ActivityFeedProps) {
   const t = useTranslations('Dashboard.activityFeed')
-  // Start at 5 — a quick scan of the most recent events without
-  // dominating vertical real estate. User expands explicitly via the
-  // footer control when they want deeper history.
   const [pageSize, setPageSize] = useState<PageSize>(5)
   const [kindFilter, setKindFilter] = useState<'all' | 'message' | 'contact' | 'deal'>('all')
 
@@ -53,10 +35,6 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
   )
   const totalLoaded = filtered.length
   const visible = filtered.slice(0, pageSize)
-  // A size option is "useful" if picking it would reveal rows the
-  // smaller option doesn't already show. With PAGE_SIZES=[5,10,20,50]:
-  // "10" is useful only once we've loaded ≥6 items, "20" once ≥11, etc.
-  // The smallest option is always enabled.
   const isSizeUseful = (size: PageSize, i: number) =>
     i === 0 || totalLoaded > PAGE_SIZES[i - 1]
 
@@ -68,20 +46,20 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
   ]
 
   return (
-    <section className="rounded-[24px] border border-border bg-card shadow-xs">
+    <section className="apple-card flex h-full flex-col rounded-2xl border border-border/80 bg-card">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5 sm:py-4">
         <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-full bg-muted p-0.5">
+          <div className="flex items-center rounded-xl border border-border/60 bg-muted/75 p-0.5">
             {filterPills.map((fp) => (
               <button
                 key={fp.id}
                 type="button"
                 onClick={() => setKindFilter(fp.id)}
                 className={cn(
-                  'tap-press rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all',
+                  'tap-press rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all',
                   kindFilter === fp.id
-                    ? 'bg-foreground text-background shadow-xs'
+                    ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -91,7 +69,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
           </div>
           <Link
             href="/inbox"
-            className="hidden text-xs font-medium text-primary hover:text-primary/80 sm:inline"
+            className="hidden text-xs font-medium text-primary hover:underline sm:inline"
           >
             {t('viewAll')}
           </Link>
@@ -114,41 +92,16 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
         </div>
       ) : (
         <>
-          <ul className="relative px-4 py-2 sm:divide-y sm:divide-border sm:px-0 sm:py-0">
-            {visible.map((it, i) => {
-              const theme = KIND_THEME[it.kind]
-              const Icon = theme.icon
-              const isLast = i === visible.length - 1
-              // Alternating row background on desktop; clean timeline cards on mobile.
-              const stripe = i % 2 === 0 ? 'sm:bg-transparent' : 'sm:bg-muted/40'
+          <ul className="flex-1 divide-y divide-border/70">
+            {visible.map((it) => {
+              const dotClass = KIND_DOT[it.kind]
               const row = (
-                <div className="flex items-center gap-3 py-2.5 sm:px-5">
-                  {/* Vertical timeline rail node on mobile (Modern To-Dos reference) */}
-                  <div className="relative flex flex-col items-center sm:hidden">
-                    <span
-                      className={cn(
-                        'z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-4 ring-card',
-                        theme.badge,
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    {!isLast && (
-                      <span
-                        aria-hidden
-                        className="absolute top-8 h-7 w-[1.5px] bg-border"
-                      />
-                    )}
-                  </div>
+                <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
                   <span
-                    className={cn(
-                      'hidden h-7 w-7 flex-shrink-0 items-center justify-center rounded-full sm:flex',
-                      theme.badge,
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                    aria-hidden
+                    className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
                     {it.text}
                   </span>
                   <span className="flex-shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -157,7 +110,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                 </div>
               )
               return (
-                <li key={it.id} className={cn(stripe, 'tap-press rounded-2xl transition-colors hover:bg-muted/40 sm:rounded-none')}>
+                <li key={it.id} className="transition-colors hover:bg-muted/40">
                   {it.href ? (
                     <Link href={it.href} className="block">
                       {row}
@@ -184,7 +137,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                     onClick={() => setPageSize(size)}
                     disabled={disabled}
                     className={cn(
-                      'rounded-md px-2 py-1 font-medium tabular-nums transition-colors',
+                      'rounded-lg px-2 py-1 font-medium tabular-nums transition-colors',
                       pageSize === size
                         ? 'bg-secondary text-secondary-foreground'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',

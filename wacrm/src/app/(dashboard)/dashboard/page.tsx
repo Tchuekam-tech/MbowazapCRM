@@ -5,16 +5,12 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { formatCurrency } from '@/lib/currency'
-import {
-  MessageSquare,
-  UserPlus,
-  DollarSign,
-  Send,
-  Globe,
-  ArrowUpRight,
-  BrainCircuit,
-} from 'lucide-react'
 import type { DigitalPresenceReport, JarvisOverviewPayload } from '@/types'
+import {
+  ArrowRightSvg,
+  IntelligenceSvg,
+  MarketingSvg,
+} from '@/components/icons/app-svg'
 
 import {
   loadActivity,
@@ -33,8 +29,7 @@ import type {
 
 import { MetricCard } from '@/components/dashboard/metric-card'
 import { SkeletonCard } from '@/components/dashboard/skeleton'
-import { QuickActions } from '@/components/dashboard/quick-actions'
-import { MobileHomeHero } from '@/components/dashboard/mobile-home-hero'
+import { ExecutiveCommandBar } from '@/components/dashboard/mobile-home-hero'
 import { ConversationsChart } from '@/components/dashboard/conversations-chart'
 import { PipelineDonut } from '@/components/dashboard/pipeline-donut'
 import { ResponseTimeChart } from '@/components/dashboard/response-time-chart'
@@ -44,16 +39,20 @@ import { useTranslations } from 'next-intl'
 
 type RangeDays = 7 | 30 | 90
 
+function getTimeGreeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
+}
+
 export default function DashboardPage() {
   const t = useTranslations('Dashboard.page')
-  const { defaultCurrency } = useAuth()
+  const { profile, defaultCurrency } = useAuth()
   const [metrics, setMetrics] = useState<MetricsBundle | null>(null)
   const [metricsLoading, setMetricsLoading] = useState(true)
 
   const [range, setRange] = useState<RangeDays>(30)
-  // Keep a cache per range so switching tabs doesn't re-fetch what we
-  // already have. Ranges the user hasn't opened yet stay null and
-  // trigger a fetch on first view.
   const [series, setSeries] = useState<Record<RangeDays, ConversationsSeriesPoint[] | null>>({
     7: null,
     30: null,
@@ -75,9 +74,6 @@ export default function DashboardPage() {
   const loadAll = useCallback(() => {
     const db = createClient()
 
-    // Kick everything off in parallel. Each block has its own
-    // setState + finally so a slow query doesn't hold up faster
-    // sections — each widget shows its own skeleton independently.
     void loadMetrics(db)
       .then((m) => setMetrics(m))
       .catch((err) => console.error('[dashboard] metrics failed:', err))
@@ -98,9 +94,6 @@ export default function DashboardPage() {
       .catch((err) => console.error('[dashboard] response time failed:', err))
       .finally(() => setResponseTimeLoading(false))
 
-    // Fetch up to 50 so the biggest page-size option in the feed
-    // (50 rows) is already in memory — switching sizes then becomes
-    // a pure client-side slice with no extra round trip.
     void loadActivity(db, 50)
       .then((a) => setActivity(a))
       .catch((err) => console.error('[dashboard] activity failed:', err))
@@ -121,10 +114,6 @@ export default function DashboardPage() {
     loadAll()
   }, [loadAll])
 
-  // Range switch handler — kept in an event callback (not an effect)
-  // so the setState calls stay out of the react-hooks/set-state-in-effect
-  // rule's way. The cached bucket check means switching back to a
-  // previously-viewed range is instant and doesn't re-fetch.
   const handleRangeChange = useCallback(
     (r: RangeDays) => {
       setRange(r)
@@ -139,26 +128,40 @@ export default function DashboardPage() {
     [series],
   )
 
+  const firstName =
+    profile?.full_name?.trim().split(/\s+/)[0] ||
+    profile?.email?.split('@')[0] ||
+    ''
+
   return (
-    <div className="space-y-5">
-      {/* Desktop Header (on mobile, MobileHomeHero provides the greeting & command bar) */}
-      <div className="hidden lg:block">
-        <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('description')}
-        </p>
+    <div className="space-y-6">
+      {/* Unified single page header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">
+            {getTimeGreeting()}{firstName ? `, ${firstName}` : ''}
+          </p>
+          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">
+            {t('title')}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t('description')}
+          </p>
+        </div>
+
+        <Link
+          href="/inbox"
+          className="tap-press inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
+        >
+          Open Inbox
+          <ArrowRightSvg className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
-      {/* Reference-inspired Sculptural Hero + Ask-Jarvis Bar + Mobile 7-Day Pulse & Showcase Carousel */}
-      <MobileHomeHero
-        metrics={metrics}
-        series7d={series[7] ?? series[30]?.slice(-7) ?? null}
-        jarvis={jarvis}
-        presence={presence}
-        currency={defaultCurrency}
-      />
+      {/* Executive Ask Jarvis Command Bar */}
+      <ExecutiveCommandBar jarvis={jarvis} />
 
-      {/* Metric cards — 2-column compact grid on mobile, 4-column on desktop */}
+      {/* 4 Primary KPIs */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {metricsLoading || !metrics ? (
           Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
@@ -167,47 +170,43 @@ export default function DashboardPage() {
             <MetricCard
               title={t('activeConversations')}
               value={metrics.activeConversations.current.toLocaleString()}
-              icon={MessageSquare}
               delta={{
                 sign: metrics.activeConversations.previous,
                 label: deltaLabel(
-                  metrics.activeConversations.previous, 
-                  t('newTodayVsYesterday'), 
-                  t('noChange', { suffix: t('newTodayVsYesterday') })
+                  metrics.activeConversations.previous,
+                  t('newTodayVsYesterday'),
+                  t('noChange', { suffix: t('newTodayVsYesterday') }),
                 ),
               }}
             />
             <MetricCard
               title={t('newContactsToday')}
               value={metrics.newContactsToday.current.toLocaleString()}
-              icon={UserPlus}
               delta={{
                 sign:
                   metrics.newContactsToday.current - metrics.newContactsToday.previous,
                 label: deltaLabel(
                   metrics.newContactsToday.current - metrics.newContactsToday.previous,
                   t('vsYesterday'),
-                  t('noChange', { suffix: t('vsYesterday') })
+                  t('noChange', { suffix: t('vsYesterday') }),
                 ),
               }}
             />
             <MetricCard
               title={t('openDealsValue')}
               value={formatCurrency(metrics.openDealsValue, defaultCurrency)}
-              icon={DollarSign}
               subtitle={t('openDeals', { count: metrics.openDealsCount })}
             />
             <MetricCard
               title={t('messagesSentToday')}
               value={metrics.messagesSentToday.current.toLocaleString()}
-              icon={Send}
               delta={{
                 sign:
                   metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
                 label: deltaLabel(
                   metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
                   t('vsYesterday'),
-                  t('noChange', { suffix: t('vsYesterday') })
+                  t('noChange', { suffix: t('vsYesterday') }),
                 ),
               }}
             />
@@ -215,110 +214,106 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Quick actions */}
-      <QuickActions />
-
-      {/* Autonomous 24/7 Jarvis AI Employee Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/25 bg-primary/5 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <BrainCircuit className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-foreground">
-                {jarvis?.config?.agent_name || 'Jarvis'} · 24/7 Autonomous AI Employee
-              </p>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  jarvis?.config?.is_enabled
-                    ? 'bg-emerald-500/15 text-emerald-400'
-                    : 'bg-muted text-muted-foreground'
-                }`}
-              >
-                {jarvis?.config?.is_enabled
-                  ? `ONLINE 24/7 · ${(jarvis.config.autonomy_mode || 'copilot').toUpperCase()}`
-                  : 'READY TO ACTIVATE'}
-              </span>
-              {jarvis?.ecosystem && (
-                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                  Ecosystem Health {jarvis.ecosystem.healthScore}/100
-                </span>
-              )}
+      {/* 2-Column System Status Grid (Jarvis + Omnichannel Presence — each shown once) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="apple-card flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <IntelligenceSvg className="h-5 w-5" />
             </div>
-            <p className="text-xs text-muted-foreground">
-              {jarvis?.ecosystem
-                ? `${jarvis.todayStats?.pendingApprovals ?? 0} pending approvals · ${jarvis.ecosystem.knowledge?.companyProfileCompleteness ?? 0}% Company DNA · ${jarvis.ecosystem.knowledge?.totalDocuments ?? 0} KB sources · Human typing simulation ${jarvis.config?.typing_simulation_enabled ? 'ON' : 'OFF'}`
-                : 'Connect your Company Bio, websites & docs and let Jarvis analyze and operate your ecosystem 24/7 with realistic WhatsApp typing.'}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/jarvis?tab=knowledge"
-            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-          >
-            Knowledge Hub
-          </Link>
-          <Link
-            href="/jarvis"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-          >
-            Open Jarvis
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      </div>
-
-      {/* Omnichannel Digital Presence Strip (Buffer + WhatsApp unified) */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Globe className="h-5 w-5" />
-          </div>
-          {presence?.connected ? (
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-foreground">
-                  Omnichannel Digital Presence · {presence.presenceScore}/100
+                  {jarvis?.config?.agent_name || 'Jarvis'} · Autonomous AI
                 </p>
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
-                  {presence.totals.connectedChannels} Buffer channels
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    jarvis?.config?.is_enabled
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {jarvis?.config?.is_enabled
+                    ? `ONLINE · ${(jarvis.config.autonomy_mode || 'copilot').toUpperCase()}`
+                    : 'STANDBY'}
                 </span>
+                {jarvis?.ecosystem && (
+                  <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    Health {jarvis.ecosystem.healthScore}/100
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-muted-foreground">
-                {presence.totals.impressions.toLocaleString()} impressions ·{' '}
-                {presence.totals.engagements.toLocaleString()} engagements ·{' '}
-                {presence.totals.socialDrivenWaLeads.toLocaleString()} social-driven WhatsApp leads
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {jarvis?.ecosystem
+                  ? `${jarvis.todayStats?.pendingApprovals ?? 0} pending approvals · ${jarvis.ecosystem.knowledge?.companyProfileCompleteness ?? 0}% Company DNA · ${jarvis.ecosystem.knowledge?.totalDocuments ?? 0} KB sources`
+                  : 'Connect your Company Bio, websites, and documents to run 24/7 ecosystem monitoring.'}
               </p>
             </div>
-          ) : (
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                Extend Analytics Across Your Entire Online Presence
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Connect your Buffer API key to unify Instagram, LinkedIn, Facebook, X & TikTok metrics with WhatsApp CRM revenue.
-              </p>
-            </div>
-          )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/jarvis?tab=knowledge"
+              className="inline-flex items-center rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              Knowledge Hub
+            </Link>
+            <Link
+              href="/jarvis"
+              className="inline-flex items-center gap-1 rounded-xl bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft-2"
+            >
+              Open Console
+              <ArrowRightSvg className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
-        <Link
-          href="/marketing?tab=presence"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
-        >
-          {presence?.connected ? 'Open Omnichannel Analytics' : 'Connect Buffer API'}
-          <ArrowUpRight className="h-3.5 w-3.5" />
-        </Link>
+
+        <div className="apple-card flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <MarketingSvg className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              {presence?.connected ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-foreground">
+                      Omnichannel Presence · {presence.presenceScore}/100
+                    </p>
+                    <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {presence.totals.connectedChannels} Buffer channels
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {presence.totals.impressions.toLocaleString()} impressions ·{' '}
+                    {presence.totals.engagements.toLocaleString()} engagements ·{' '}
+                    {presence.totals.socialDrivenWaLeads.toLocaleString()} social-driven WhatsApp leads
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-foreground">
+                    Omnichannel Digital Presence
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Connect your Buffer API key to unify Instagram, LinkedIn, Facebook, X & TikTok metrics with WhatsApp CRM revenue.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center">
+            <Link
+              href="/marketing?tab=presence"
+              className="inline-flex items-center gap-1 rounded-xl bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft-2"
+            >
+              {presence?.connected ? 'Open Analytics' : 'Connect Buffer API'}
+              <ArrowRightSvg className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
       </div>
 
-      {/* Charts row */}
-      {/* items-stretch (the grid default) stretches the two columns to
-          match the tallest sibling; adding h-full on each wrapper and
-          on the inner panels makes both cards actually fill that
-          stretched height so their rounded borders line up. Without
-          this, the pipeline card rendered at its natural (shorter)
-          height while the line chart drove the row height. */}
+      {/* Primary Analytics Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="h-full lg:col-span-3">
           <ConversationsChart
@@ -337,16 +332,18 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Response time */}
-      <ResponseTimeChart data={responseTime} loading={responseTimeLoading} />
-
-      {/* Activity feed */}
-      <ActivityFeed items={activity} loading={activityLoading} />
+      {/* Response Speed + Activity Feed */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="lg:col-span-2">
+          <ResponseTimeChart data={responseTime} loading={responseTimeLoading} />
+        </div>
+        <div className="lg:col-span-3">
+          <ActivityFeed items={activity} loading={activityLoading} />
+        </div>
+      </div>
     </div>
   )
 }
-
-// ------------------------------------------------------------
 
 function deltaLabel(delta: number, suffix: string, noChangeLabel: string): string {
   if (delta === 0) return noChangeLabel
