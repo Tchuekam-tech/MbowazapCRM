@@ -81,22 +81,23 @@ export function SettingsRail({
                   onClick={() => onSelect(s)}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium whitespace-nowrap transition-colors',
+                    'relative flex shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13.5px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/35',
                     'lg:w-full',
                     isActive
-                      ? 'bg-primary-soft text-primary'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      ? 'bg-accent text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/65 hover:text-foreground',
                   )}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  {isActive && (
+                    <span
+                      aria-hidden
+                      className="hidden lg:block absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-primary"
+                    />
+                  )}
+                  <Icon className={cn('size-4 shrink-0', isActive ? 'text-primary' : 'text-muted-foreground/85')} />
                   <span className="flex-1">{t(`sections.${s}`)}</span>
                   {hints?.[s] != null ? (
-                    <span
-                      className={cn(
-                        'hidden items-center gap-1.5 text-xs lg:inline-flex',
-                        isActive ? 'text-primary' : 'text-muted-foreground',
-                      )}
-                    >
+                    <span className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:inline-flex">
                       {hints[s]}
                     </span>
                   ) : null}

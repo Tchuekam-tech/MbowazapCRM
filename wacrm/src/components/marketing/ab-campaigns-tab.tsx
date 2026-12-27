@@ -390,8 +390,8 @@ export function AbCampaignsTab({
                   <span
                     className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                       lintA.grade === 'A'
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-amber-500/15 text-amber-400'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
                     }`}
                   >
                     {lintA.grade === 'A' ? (
@@ -412,20 +412,20 @@ export function AbCampaignsTab({
                 required
               />
               {lintA && lintA.warnings.length > 0 && (
-                <p className="text-[10px] text-amber-400">{lintA.warnings[0]}</p>
+                <p className="text-[10px] text-amber-700 dark:text-amber-400">{lintA.warnings[0]}</p>
               )}
             </div>
 
             {/* Variant B */}
             <div className="space-y-1.5 rounded-lg border border-border p-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-blue-400">Variant B</span>
+                <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">Variant B</span>
                 {lintB && (
                   <span
                     className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                       lintB.grade === 'A'
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-amber-500/15 text-amber-400'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
                     }`}
                   >
                     {lintB.grade === 'A' ? (
@@ -446,7 +446,7 @@ export function AbCampaignsTab({
                 required
               />
               {lintB && lintB.warnings.length > 0 && (
-                <p className="text-[10px] text-amber-400">{lintB.warnings[0]}</p>
+                <p className="text-[10px] text-amber-700 dark:text-amber-400">{lintB.warnings[0]}</p>
               )}
             </div>
           </div>
@@ -488,7 +488,7 @@ export function AbCampaignsTab({
                           {camp.status}
                         </span>
                         {camp.winner_variant && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
                             <Trophy className="h-3 w-3" /> Winner: {camp.winner_variant}
                           </span>
                         )}

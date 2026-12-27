@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Broadcast } from '@/types';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TableSkeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   Table,
   TableBody,
@@ -13,17 +17,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Radio, Plus, Loader2 } from 'lucide-react';
+import { AlertCircle, Radio, Plus, RefreshCw } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
 
-/**
- * Poll cadence while any broadcast is sending. Kept modest so we don't
- * beat on Supabase — the aggregate trigger in migration 003 keeps
- * counts consistent; we just need to surface the freshest snapshot.
- */
 const POLL_INTERVAL_MS = 5_000;
 
 function percent(numerator: number, denominator: number): number {
@@ -38,18 +37,17 @@ function RateCell({
 }: {
   value: number;
   total: number;
-  /** Tailwind bg class for the fill, e.g. "bg-primary" */
   color: string;
 }) {
   const pct = percent(value, total);
   return (
     <div className="flex items-center gap-2">
-      <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+      <span className="w-9 text-right text-xs font-medium tabular-nums text-muted-foreground">
         {pct}%
       </span>
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
         <div
-          className={`h-1.5 rounded-full ${color}`}
+          className={`h-1.5 rounded-full transition-[width] duration-300 ${color}`}
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -66,7 +64,6 @@ export default function BroadcastsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Used to kick off polling only while something is actively sending.
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   async function fetchBroadcasts() {
@@ -79,6 +76,7 @@ export default function BroadcastsPage() {
 
       if (fetchError) throw fetchError;
       setBroadcasts(data ?? []);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('errorLoad'));
     } finally {
@@ -106,9 +104,6 @@ export default function BroadcastsPage() {
       pollTimer.current = null;
     }
 
-    // Pause polling while the tab is hidden — keeps Supabase cold when
-    // the user is away, and ensures a fresh fetch the moment they
-    // refocus so they don't see stale data on return.
     function handleVisibilityChange() {
       if (!anySending) return;
       if (document.visibilityState === 'hidden') {
@@ -131,29 +126,8 @@ export default function BroadcastsPage() {
     };
   }, [anySending]);
 
-  if (loading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-red-400">{error}</p>
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          {t('retry')}
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      {/* Top indeterminate progress bar: only visible while a broadcast
-          is mid-send. Pure CSS animation so no extra deps. */}
+    <div className="space-y-5">
       {anySending && (
         <div
           role="progressbar"
@@ -168,6 +142,13 @@ export default function BroadcastsPage() {
               animation: broadcast-slide 1.6s cubic-bezier(0.4, 0, 0.2, 1)
                 infinite;
             }
+            @media (prefers-reduced-motion: reduce) {
+              .broadcast-indeterminate-bar {
+                animation: none;
+                width: 100%;
+                transform: none;
+              }
+            }
             @keyframes broadcast-slide {
               0% {
                 transform: translateX(-100%);
@@ -180,55 +161,64 @@ export default function BroadcastsPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('subtitle')}
-          </p>
-        </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason="create broadcasts"
-          onClick={() => router.push('/broadcasts/new')}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('newBroadcast')}
-        </GatedButton>
-      </div>
-
-      {broadcasts.length === 0 ? (
-        <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-border bg-card">
-          <Radio className="mb-3 h-10 w-10 text-muted-foreground" />
-          <p className="text-sm font-medium text-foreground">{t('noBroadcastsYet')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('createFirst')}
-          </p>
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+        actions={
           <GatedButton
             canAct={canCreate}
             gateReason="create broadcasts"
             onClick={() => router.push('/broadcasts/new')}
-            className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="size-4" />
             {t('newBroadcast')}
           </GatedButton>
-        </div>
+        }
+      />
+
+      {loading ? (
+        <TableSkeleton rows={6} columns={6} />
+      ) : error ? (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>{error}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void fetchBroadcasts()}>
+            <RefreshCw className="size-3.5" />
+            {t('retry')}
+          </Button>
+        </Alert>
+      ) : broadcasts.length === 0 ? (
+        <EmptyState
+          icon={Radio}
+          title={t('noBroadcastsYet')}
+          description={t('createFirst')}
+          action={
+            <GatedButton
+              canAct={canCreate}
+              gateReason="create broadcasts"
+              onClick={() => router.push('/broadcasts/new')}
+            >
+              <Plus className="size-4" />
+              {t('newBroadcast')}
+            </GatedButton>
+          }
+        />
       ) : (
-        <div className="apple-card overflow-x-auto rounded-2xl border border-border/80 bg-card">
+        <div className="surface-card overflow-hidden rounded-xl border border-border/90 bg-card">
           <Table>
             <TableHeader>
-              <TableRow className="border-border hover:bg-transparent">
-                <TableHead className="text-muted-foreground">{t('table.name')}</TableHead>
-                <TableHead className="hidden text-muted-foreground md:table-cell">{t('table.template')}</TableHead>
-                <TableHead className="hidden text-right text-muted-foreground sm:table-cell">
+              <TableRow className="hover:bg-transparent">
+                <TableHead>{t('table.name')}</TableHead>
+                <TableHead className="hidden md:table-cell">{t('table.template')}</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">
                   {t('table.recipients')}
                 </TableHead>
-                <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.delivery')}</TableHead>
-                <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.read')}</TableHead>
-                <TableHead className="text-muted-foreground">{t('table.status')}</TableHead>
-                <TableHead className="hidden text-muted-foreground sm:table-cell">{t('table.date')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('table.delivery')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('table.read')}</TableHead>
+                <TableHead>{t('table.status')}</TableHead>
+                <TableHead className="hidden sm:table-cell">{t('table.date')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -237,17 +227,17 @@ export default function BroadcastsPage() {
                 return (
                   <TableRow
                     key={broadcast.id}
-                    className="cursor-pointer border-border hover:bg-muted/50"
+                    className="cursor-pointer"
                     onClick={() => router.push(`/broadcasts/${broadcast.id}`)}
                   >
                     <TableCell className="font-medium text-foreground">
                       {broadcast.name}
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                    <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">
                       {broadcast.template_name}
                     </TableCell>
                     <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                      {broadcast.total_recipients}
+                      {broadcast.total_recipients.toLocaleString()}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
                       <RateCell
@@ -260,23 +250,20 @@ export default function BroadcastsPage() {
                       <RateCell
                         value={broadcast.read_count}
                         total={broadcast.total_recipients}
-                        color="bg-blue-500"
+                        color="bg-info"
                       />
                     </TableCell>
                     <TableCell>
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium ${status.classes}`}
                       >
                         {status.pulse && (
-                          <span className="relative flex h-1.5 w-1.5">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
-                            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
-                          </span>
+                          <span className="size-1.5 rounded-full bg-warning" />
                         )}
                         {tStatus(status.label)}
                       </span>
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground sm:table-cell">
+                    <TableCell className="hidden text-xs text-muted-foreground tabular-nums sm:table-cell">
                       {new Date(broadcast.created_at).toLocaleDateString()}
                     </TableCell>
                   </TableRow>

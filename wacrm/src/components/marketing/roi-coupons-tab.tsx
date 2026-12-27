@@ -478,7 +478,7 @@ export function RoiCouponsTab({
         <div className="space-y-4 rounded-xl border border-border bg-card p-5 lg:col-span-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                 <Activity className="h-4 w-4" />
               </div>
               <div>
@@ -506,10 +506,10 @@ export function RoiCouponsTab({
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
                     systemHealth.status === 'optimal'
-                      ? 'bg-emerald-500/15 text-emerald-400'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                       : systemHealth.status === 'degraded'
-                        ? 'bg-amber-500/15 text-amber-400'
-                        : 'bg-red-500/15 text-red-400'
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                        : 'bg-red-500/15 text-rose-700 dark:text-rose-400'
                   }`}
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -523,7 +523,7 @@ export function RoiCouponsTab({
                   <span className="flex items-center gap-1.5">
                     <Server className="h-3.5 w-3.5 text-primary" /> MboWazap CRM Server
                   </span>
-                  <span className="text-emerald-400">
+                  <span className="text-emerald-700 dark:text-emerald-400">
                     Up {formatUptime(systemHealth.crm.uptimeSeconds)}
                   </span>
                 </div>
@@ -536,9 +536,9 @@ export function RoiCouponsTab({
               <div className="space-y-1 rounded-lg border border-border p-3">
                 <div className="flex items-center justify-between font-medium text-foreground">
                   <span className="flex items-center gap-1.5">
-                    <Database className="h-3.5 w-3.5 text-blue-400" /> Supabase Database
+                    <Database className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" /> Supabase Database
                   </span>
-                  <span className={systemHealth.database.ok ? 'text-emerald-400' : 'text-red-400'}>
+                  <span className={systemHealth.database.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}>
                     {systemHealth.database.ok ? `${systemHealth.database.latencyMs} ms` : 'Error'}
                   </span>
                 </div>
@@ -551,12 +551,12 @@ export function RoiCouponsTab({
               <div className="space-y-1 rounded-lg border border-border p-3">
                 <div className="flex items-center justify-between font-medium text-foreground">
                   <span className="flex items-center gap-1.5">
-                    <Bot className="h-3.5 w-3.5 text-amber-400" /> TchuekBot Gateway
+                    <Bot className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" /> TchuekBot Gateway
                   </span>
                   <span
                     className={
                       systemHealth.bot.reachable
-                        ? 'text-emerald-400'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-muted-foreground'
                     }
                   >

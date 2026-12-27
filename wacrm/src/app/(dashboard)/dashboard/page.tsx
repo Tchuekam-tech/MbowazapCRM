@@ -27,6 +27,10 @@ import type {
   ResponseTimeSummary,
 } from '@/lib/dashboard/types'
 
+import { PageHeader } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { MetricCard } from '@/components/dashboard/metric-card'
 import { SkeletonCard } from '@/components/dashboard/skeleton'
 import { ExecutiveCommandBar } from '@/components/dashboard/mobile-home-hero'
@@ -34,6 +38,7 @@ import { ConversationsChart } from '@/components/dashboard/conversations-chart'
 import { PipelineDonut } from '@/components/dashboard/pipeline-donut'
 import { ResponseTimeChart } from '@/components/dashboard/response-time-chart'
 import { ActivityFeed } from '@/components/dashboard/activity-feed'
+import { AlertCircle, RefreshCw } from 'lucide-react'
 
 import { useTranslations } from 'next-intl'
 
@@ -51,6 +56,7 @@ export default function DashboardPage() {
   const { profile, defaultCurrency } = useAuth()
   const [metrics, setMetrics] = useState<MetricsBundle | null>(null)
   const [metricsLoading, setMetricsLoading] = useState(true)
+  const [metricsError, setMetricsError] = useState(false)
 
   const [range, setRange] = useState<RangeDays>(30)
   const [series, setSeries] = useState<Record<RangeDays, ConversationsSeriesPoint[] | null>>({
@@ -73,30 +79,47 @@ export default function DashboardPage() {
 
   const loadAll = useCallback(() => {
     const db = createClient()
+    setMetricsLoading(true)
+    setMetricsError(false)
 
     void loadMetrics(db)
       .then((m) => setMetrics(m))
-      .catch((err) => console.error('[dashboard] metrics failed:', err))
+      .catch((err) => {
+        console.error('[dashboard] metrics failed:', err)
+        setMetricsError(true)
+      })
       .finally(() => setMetricsLoading(false))
 
     void loadConversationsSeries(db, 30)
       .then((s) => setSeries((prev) => ({ ...prev, 30: s, 7: s.slice(-7) })))
-      .catch((err) => console.error('[dashboard] series failed:', err))
+      .catch((err) => {
+        console.error('[dashboard] series failed:', err)
+        setSeries((prev) => ({ ...prev, 30: prev[30] ?? [], 7: prev[7] ?? [] }))
+      })
       .finally(() => setSeriesLoading(false))
 
     void loadPipelineDonut(db)
       .then((p) => setPipeline(p))
-      .catch((err) => console.error('[dashboard] pipeline failed:', err))
+      .catch((err) => {
+        console.error('[dashboard] pipeline failed:', err)
+        setPipeline({ stages: [], totalValue: 0 })
+      })
       .finally(() => setPipelineLoading(false))
 
     void loadResponseTime(db)
       .then((r) => setResponseTime(r))
-      .catch((err) => console.error('[dashboard] response time failed:', err))
+      .catch((err) => {
+        console.error('[dashboard] response time failed:', err)
+        setResponseTime({ buckets: [], thisWeekAvg: null, lastWeekAvg: null })
+      })
       .finally(() => setResponseTimeLoading(false))
 
     void loadActivity(db, 50)
       .then((a) => setActivity(a))
-      .catch((err) => console.error('[dashboard] activity failed:', err))
+      .catch((err) => {
+        console.error('[dashboard] activity failed:', err)
+        setActivity([])
+      })
       .finally(() => setActivityLoading(false))
 
     void fetch('/api/marketing/buffer')
@@ -122,7 +145,10 @@ export default function DashboardPage() {
       const db = createClient()
       loadConversationsSeries(db, r)
         .then((s) => setSeries((prev) => ({ ...prev, [r]: s })))
-        .catch((err) => console.error('[dashboard] series failed:', err))
+        .catch((err) => {
+          console.error('[dashboard] series failed:', err)
+          setSeries((prev) => ({ ...prev, [r]: [] }))
+        })
         .finally(() => setSeriesLoading(false))
     },
     [series],
@@ -134,116 +160,114 @@ export default function DashboardPage() {
     ''
 
   return (
-    <div className="space-y-6">
-      {/* Unified single page header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">
-            {getTimeGreeting()}{firstName ? `, ${firstName}` : ''}
-          </p>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">
-            {t('title')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('description')}
-          </p>
-        </div>
-
-        <Link
-          href="/inbox"
-          className="tap-press inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover"
-        >
-          Open Inbox
-          <ArrowRightSvg className="h-3.5 w-3.5" />
-        </Link>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow={`${getTimeGreeting()}${firstName ? `, ${firstName}` : ''}`}
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <Button render={<Link href="/inbox" />}>
+            Open Inbox
+            <ArrowRightSvg className="size-3.5" />
+          </Button>
+        }
+      />
 
       {/* Executive Ask Jarvis Command Bar */}
       <ExecutiveCommandBar jarvis={jarvis} />
 
       {/* 4 Primary KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {metricsLoading || !metrics ? (
-          Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
-        ) : (
-          <>
-            <MetricCard
-              title={t('activeConversations')}
-              value={metrics.activeConversations.current.toLocaleString()}
-              delta={{
-                sign: metrics.activeConversations.previous,
-                label: deltaLabel(
-                  metrics.activeConversations.previous,
-                  t('newTodayVsYesterday'),
-                  t('noChange', { suffix: t('newTodayVsYesterday') }),
-                ),
-              }}
-            />
-            <MetricCard
-              title={t('newContactsToday')}
-              value={metrics.newContactsToday.current.toLocaleString()}
-              delta={{
-                sign:
-                  metrics.newContactsToday.current - metrics.newContactsToday.previous,
-                label: deltaLabel(
-                  metrics.newContactsToday.current - metrics.newContactsToday.previous,
-                  t('vsYesterday'),
-                  t('noChange', { suffix: t('vsYesterday') }),
-                ),
-              }}
-            />
-            <MetricCard
-              title={t('openDealsValue')}
-              value={formatCurrency(metrics.openDealsValue, defaultCurrency)}
-              subtitle={t('openDeals', { count: metrics.openDealsCount })}
-            />
-            <MetricCard
-              title={t('messagesSentToday')}
-              value={metrics.messagesSentToday.current.toLocaleString()}
-              delta={{
-                sign:
-                  metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
-                label: deltaLabel(
-                  metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
-                  t('vsYesterday'),
-                  t('noChange', { suffix: t('vsYesterday') }),
-                ),
-              }}
-            />
-          </>
-        )}
-      </div>
+      {metricsError ? (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>
+              Unable to load workspace metrics right now.
+            </AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadAll}>
+            <RefreshCw className="size-3.5" />
+            Retry
+          </Button>
+        </Alert>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {metricsLoading || !metrics ? (
+            Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
+          ) : (
+            <>
+              <MetricCard
+                title={t('activeConversations')}
+                value={metrics.activeConversations.current.toLocaleString()}
+                delta={{
+                  sign: metrics.activeConversations.previous,
+                  label: deltaLabel(
+                    metrics.activeConversations.previous,
+                    t('newTodayVsYesterday'),
+                    t('noChange', { suffix: t('newTodayVsYesterday') }),
+                  ),
+                }}
+              />
+              <MetricCard
+                title={t('newContactsToday')}
+                value={metrics.newContactsToday.current.toLocaleString()}
+                delta={{
+                  sign:
+                    metrics.newContactsToday.current - metrics.newContactsToday.previous,
+                  label: deltaLabel(
+                    metrics.newContactsToday.current - metrics.newContactsToday.previous,
+                    t('vsYesterday'),
+                    t('noChange', { suffix: t('vsYesterday') }),
+                  ),
+                }}
+              />
+              <MetricCard
+                title={t('openDealsValue')}
+                value={formatCurrency(metrics.openDealsValue, defaultCurrency)}
+                subtitle={t('openDeals', { count: metrics.openDealsCount })}
+              />
+              <MetricCard
+                title={t('messagesSentToday')}
+                value={metrics.messagesSentToday.current.toLocaleString()}
+                delta={{
+                  sign:
+                    metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
+                  label: deltaLabel(
+                    metrics.messagesSentToday.current - metrics.messagesSentToday.previous,
+                    t('vsYesterday'),
+                    t('noChange', { suffix: t('vsYesterday') }),
+                  ),
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
 
-      {/* 2-Column System Status Grid (Jarvis + Omnichannel Presence — each shown once) */}
+      {/* 2-Column System Status Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="apple-card flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5">
+        <div className="surface-card flex flex-col justify-between gap-4 rounded-xl border border-border/90 bg-card p-5">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-              <IntelligenceSvg className="h-5 w-5" />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary-soft text-primary">
+              <IntelligenceSvg className="size-4.5" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-foreground">
+                <p className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
                   {jarvis?.config?.agent_name || 'Jarvis'} · Autonomous AI
                 </p>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    jarvis?.config?.is_enabled
-                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-muted text-muted-foreground'
-                  }`}
-                >
+                <Badge variant={jarvis?.config?.is_enabled ? 'success' : 'secondary'}>
                   {jarvis?.config?.is_enabled
-                    ? `ONLINE · ${(jarvis.config.autonomy_mode || 'copilot').toUpperCase()}`
-                    : 'STANDBY'}
-                </span>
+                    ? `Online · ${(jarvis.config.autonomy_mode || 'copilot').toUpperCase()}`
+                    : 'Standby'}
+                </Badge>
                 {jarvis?.ecosystem && (
-                  <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  <Badge variant="default" className="tabular-nums">
                     Health {jarvis.ecosystem.healthScore}/100
-                  </span>
+                  </Badge>
                 )}
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
                 {jarvis?.ecosystem
                   ? `${jarvis.todayStats?.pendingApprovals ?? 0} pending approvals · ${jarvis.ecosystem.knowledge?.companyProfileCompleteness ?? 0}% Company DNA · ${jarvis.ecosystem.knowledge?.totalDocuments ?? 0} KB sources`
                   : 'Connect your Company Bio, websites, and documents to run 24/7 ecosystem monitoring.'}
@@ -251,39 +275,33 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/jarvis?tab=knowledge"
-              className="inline-flex items-center rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
+            <Button variant="outline" size="sm" render={<Link href="/jarvis?tab=knowledge" />}>
               Knowledge Hub
-            </Link>
-            <Link
-              href="/jarvis"
-              className="inline-flex items-center gap-1 rounded-xl bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft-2"
-            >
+            </Button>
+            <Button variant="secondary" size="sm" render={<Link href="/jarvis" />}>
               Open Console
-              <ArrowRightSvg className="h-3.5 w-3.5" />
-            </Link>
+              <ArrowRightSvg className="size-3.5" />
+            </Button>
           </div>
         </div>
 
-        <div className="apple-card flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5">
+        <div className="surface-card flex flex-col justify-between gap-4 rounded-xl border border-border/90 bg-card p-5">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-              <MarketingSvg className="h-5 w-5" />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary-soft text-primary">
+              <MarketingSvg className="size-4.5" />
             </div>
             <div className="min-w-0 flex-1">
               {presence?.connected ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-foreground">
+                    <p className="text-[14px] font-semibold tracking-[-0.01em] text-foreground tabular-nums">
                       Omnichannel Presence · {presence.presenceScore}/100
                     </p>
-                    <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    <Badge variant="success">
                       {presence.totals.connectedChannels} Buffer channels
-                    </span>
+                    </Badge>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground tabular-nums">
                     {presence.totals.impressions.toLocaleString()} impressions ·{' '}
                     {presence.totals.engagements.toLocaleString()} engagements ·{' '}
                     {presence.totals.socialDrivenWaLeads.toLocaleString()} social-driven WhatsApp leads
@@ -291,10 +309,10 @@ export default function DashboardPage() {
                 </>
               ) : (
                 <>
-                  <p className="text-sm font-semibold text-foreground">
+                  <p className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
                     Omnichannel Digital Presence
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
                     Connect your Buffer API key to unify Instagram, LinkedIn, Facebook, X & TikTok metrics with WhatsApp CRM revenue.
                   </p>
                 </>
@@ -302,13 +320,10 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center">
-            <Link
-              href="/marketing?tab=presence"
-              className="inline-flex items-center gap-1 rounded-xl bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft-2"
-            >
+            <Button variant="secondary" size="sm" render={<Link href="/marketing?tab=presence" />}>
               {presence?.connected ? 'Open Analytics' : 'Connect Buffer API'}
-              <ArrowRightSvg className="h-3.5 w-3.5" />
-            </Link>
+              <ArrowRightSvg className="size-3.5" />
+            </Button>
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { BarChart3, Bot, PencilLine } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -146,13 +147,9 @@ export function AiUsageCard() {
         ) : !data ? (
           <div className="flex flex-col items-center justify-center gap-3 py-10 text-center text-sm text-muted-foreground">
             <p>{error ?? t('loadFailed')}</p>
-            <button
-              type="button"
-              onClick={() => void fetchUsage(days)}
-              className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-            >
+            <Button variant="outline" size="sm" onClick={() => void fetchUsage(days)}>
               Retry
-            </button>
+            </Button>
           </div>
         ) : !hasSpend ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center text-sm text-muted-foreground">
@@ -187,7 +184,7 @@ export function AiUsageCard() {
                 data={chartData}
                 index="day"
                 categories={[tokensLabel]}
-                colors={['blue']}
+                colors={['primary']}
                 valueFormatter={(v) => formatCompactNumber(v)}
                 showLegend={false}
                 yAxisWidth={48}

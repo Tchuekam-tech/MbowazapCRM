@@ -297,7 +297,7 @@ export function OmnichannelPresenceTab({
               />
             </div>
             <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
               Encrypted at rest with AES-256-GCM. Never exposed to the browser.
             </p>
           </div>
@@ -380,7 +380,7 @@ export function OmnichannelPresenceTab({
       {/* Connected Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-card p-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
             <Globe className="h-5 w-5" />
           </div>
           <div>
@@ -388,11 +388,11 @@ export function OmnichannelPresenceTab({
               <p className="text-sm font-semibold text-foreground">
                 Buffer Connected · {integration.organization_name || 'Workspace'}
               </p>
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-400">
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
                 {totals.connectedChannels} channels live
               </span>
               {!integration.insights_available && (
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400">
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
                   Post insights scope limited
                 </span>
               )}
@@ -576,7 +576,7 @@ export function OmnichannelPresenceTab({
           </p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5 rounded-lg bg-card/80 p-3">
-              <p className="text-xs font-semibold text-emerald-400">Strengths</p>
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Strengths</p>
               <ul className="space-y-1 text-xs text-muted-foreground">
                 {report.audit.strengths.map((s, i) => (
                   <li key={i}>• {s}</li>
@@ -584,7 +584,7 @@ export function OmnichannelPresenceTab({
               </ul>
             </div>
             <div className="space-y-1.5 rounded-lg bg-card/80 p-3">
-              <p className="text-xs font-semibold text-amber-400">Blind Spots & Leaks</p>
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">Blind Spots & Leaks</p>
               <ul className="space-y-1 text-xs text-muted-foreground">
                 {report.audit.blindSpots.map((b, i) => (
                   <li key={i}>• {b}</li>
@@ -600,7 +600,7 @@ export function OmnichannelPresenceTab({
                     <span className="text-xs font-semibold text-foreground">{act.title}</span>
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${act.impact === 'high'
-                        ? 'bg-orange-500/15 text-orange-400'
+                        ? 'bg-orange-500/15 text-orange-700 dark:text-orange-400'
                         : 'bg-primary/15 text-primary'
                         }`}
                     >
@@ -657,11 +657,11 @@ export function OmnichannelPresenceTab({
                     </div>
                   </div>
                   {ch.healthStatus === 'thriving' ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                   ) : ch.healthStatus === 'paused' ? (
-                    <PauseCircle className="h-4 w-4 shrink-0 text-red-400" />
+                    <PauseCircle className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
                   )}
                 </div>
 

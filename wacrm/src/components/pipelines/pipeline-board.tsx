@@ -16,7 +16,7 @@ import {
 } from "@dnd-kit/core";
 import type { Deal, PipelineStage } from "@/types";
 import { DealCard } from "./deal-card";
-import { Button } from "@/components/ui/button";
+import { GatedButton } from "@/components/ui/gated-button";
 import { Plus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency } from "@/lib/currency";
@@ -25,6 +25,7 @@ import { useTranslations } from "next-intl";
 interface PipelineBoardProps {
   stages: PipelineStage[];
   deals: Deal[];
+  canCreateDeals?: boolean;
   onDealMoved: (dealId: string, newStageId: string) => void;
   onAddDeal: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
@@ -33,6 +34,7 @@ interface PipelineBoardProps {
 export function PipelineBoard({
   stages,
   deals,
+  canCreateDeals = true,
   onDealMoved,
   onAddDeal,
   onEditDeal,
@@ -117,6 +119,7 @@ export function PipelineBoard({
               deals={stageDeals}
               totalValue={totalValue}
               currency={defaultCurrency}
+              canCreateDeals={canCreateDeals}
               onAddDeal={onAddDeal}
               onEditDeal={onEditDeal}
             />
@@ -191,6 +194,7 @@ function StageColumn({
   deals,
   totalValue,
   currency,
+  canCreateDeals,
   onAddDeal,
   onEditDeal,
 }: {
@@ -198,6 +202,7 @@ function StageColumn({
   deals: Deal[];
   totalValue: number;
   currency: string;
+  canCreateDeals: boolean;
   onAddDeal: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
 }) {
@@ -205,27 +210,21 @@ function StageColumn({
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
   return (
-    // On mobile each column is `w-[85vw]` (with a reasonable min/max)
-    // so the next column's edge peeks in — a "there's more here" hint.
-    // snap-start lands each column cleanly when swiping. On lg+ we
-    // restore the flex-1 share-the-row behavior. The droppable ref is
-    // on the inner messages region below — intentionally NOT here, so
-    // a drag over the column header doesn't highlight the whole column.
-    <div className="flex w-[85vw] min-w-[260px] max-w-[320px] shrink-0 snap-start flex-col rounded-xl border border-border bg-card/60 p-4 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[260px] lg:shrink lg:snap-none">
-      {/* 3px colored top border — sits above the column's padding */}
+    <div className="flex w-[85vw] min-w-[264px] max-w-[320px] shrink-0 snap-start flex-col rounded-xl border border-border/80 bg-muted/35 p-3.5 lg:w-auto lg:max-w-none lg:flex-1 lg:basis-[264px] lg:shrink lg:snap-none">
+      {/* 2px colored top hairline */}
       <div
-        className="-mx-4 -mt-4 h-[3px] rounded-t-xl"
+        className="-mx-3.5 -mt-3.5 h-[2.5px] rounded-t-xl"
         style={{ backgroundColor: stage.color }}
       />
-      <div className="flex items-center justify-between pt-3">
-        <h3 className="truncate text-sm font-semibold text-foreground">
+      <div className="flex items-center justify-between gap-2 pt-3">
+        <h3 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">
           {stage.name}
         </h3>
-        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <span className="shrink-0 rounded-md border border-border/70 bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
           {deals.length}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="mt-0.5 text-xs font-medium text-muted-foreground tabular-nums">
         {formatCurrency(totalValue, currency)}
       </p>
 
@@ -233,12 +232,12 @@ function StageColumn({
         ref={setNodeRef}
         className={`mt-3 flex flex-1 flex-col gap-2 rounded-lg transition-all ${
           isOver
-            ? "bg-primary/5 outline outline-2 outline-dashed outline-primary outline-offset-2"
+            ? "bg-primary-soft/50 outline outline-2 outline-dashed outline-primary/60 outline-offset-2"
             : ""
         }`}
       >
         {deals.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center rounded-lg border-2 border-dashed border-border py-10 text-xs text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/80 py-10 text-xs text-muted-foreground">
             {t("dropDealHere")}
           </div>
         ) : (
@@ -253,15 +252,17 @@ function StageColumn({
         )}
       </div>
 
-      <Button
+      <GatedButton
         variant="ghost"
         size="sm"
+        canAct={canCreateDeals}
+        gateReason="create deals"
         onClick={() => onAddDeal(stage.id)}
-        className="mt-3 w-full justify-start border border-dashed border-border bg-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground"
+        className="mt-3 w-full justify-start border border-dashed border-border/80 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground"
       >
-        <Plus className="mr-1 h-3 w-3" />
+        <Plus className="size-3.5" />
         {t("addDeal")}
-      </Button>
+      </GatedButton>
     </div>
   );
 }

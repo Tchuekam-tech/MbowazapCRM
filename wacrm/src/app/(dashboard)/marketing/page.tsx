@@ -6,12 +6,11 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { useCan } from '@/hooks/use-can';
 import { useTranslations } from 'next-intl';
-import {
-  Globe,
-  Loader2,
-  Activity,
-} from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PageHeader } from '@/components/ui/page-header';
+import { Button } from '@/components/ui/button';
+import { Skeleton, SkeletonCard } from '@/components/ui/skeleton';
 import type {
   AbCampaign,
   ContactLeadScore,
@@ -125,121 +124,98 @@ function MarketingStudioInner() {
   }, [loadAll, loadHealth]);
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t('title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('subtitle')}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {presence?.connected && (
-            <button
-              type="button"
+    <div className="space-y-5">
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+        actions={
+          presence?.connected ? (
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setActiveTab('presence')}
-              className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary-soft px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary-soft-2"
             >
-              <Globe className="h-3.5 w-3.5" />
-              Presence {presence.presenceScore}/100 · {presence.totals.connectedChannels} channels
-            </button>
-          )}
-          {systemHealth && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs">
-              <Activity
-                className={`h-3.5 w-3.5 ${
-                  systemHealth.status === 'optimal'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              />
-              <span className="font-medium text-foreground">
-                DB {systemHealth.database.latencyMs}ms
+              <Globe className="size-3.5 text-primary" />
+              <span className="tabular-nums">
+                Presence {presence.presenceScore}/100 · {presence.totals.connectedChannels} channels
               </span>
-              {systemHealth.bot.reachable && systemHealth.bot.latencyMs !== null && (
-                <span className="text-muted-foreground">
-                  · Bot {systemHealth.bot.latencyMs}ms
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+            </Button>
+          ) : undefined
+        }
+      />
 
-      {/* Top Marketing KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="apple-card rounded-2xl border border-border/80 bg-card p-4">
-          <p className="text-xs font-medium text-muted-foreground">{t('kpiLinks')}</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-foreground">
-            {analytics?.funnel.clicks.toLocaleString() ?? 0}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {links.length} tracked links
-          </p>
-        </div>
-        <div className="apple-card rounded-2xl border border-border/80 bg-card p-4">
-          <p className="text-xs font-medium text-muted-foreground">{t('kpiHotLeads')}</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-400">
-            {analytics?.summary.hotLeadCount ?? 0}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Avg score {analytics?.summary.avgLeadScore ?? 0}/100
-          </p>
-        </div>
-        <div className="apple-card rounded-2xl border border-border/80 bg-card p-4">
-          <p className="text-xs font-medium text-muted-foreground">{t('kpiDrips')}</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-foreground">
-            {analytics?.summary.activeSequences ?? 0}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {segments.length} smart segments
-          </p>
-        </div>
-        <div className="apple-card rounded-2xl border border-border/80 bg-card p-4">
-          <p className="text-xs font-medium text-muted-foreground">{t('kpiExperiments')}</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-foreground">
-            {campaigns.length}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {analytics?.summary.runningExperiments ?? 0} live tests
-          </p>
-        </div>
-        <div className="apple-card col-span-2 rounded-2xl border border-primary/25 bg-primary-soft p-4 sm:col-span-1">
-          <p className="text-xs font-medium text-muted-foreground">{t('kpiRevenue')}</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-primary">
-            {formatCurrency(analytics?.funnel.wonRevenue ?? 0, defaultCurrency)}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {analytics?.funnel.redemptions ?? 0} coupon sales
-          </p>
-        </div>
+      {/* Unified Marketing KPI Strip */}
+      <div className="surface-card grid grid-cols-2 divide-border/70 overflow-hidden rounded-xl border border-border/90 bg-card sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+        {loading ? (
+          Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="border-b border-border/60 p-4 lg:border-b-0">
+              <Skeleton className="h-3.5 w-20" />
+              <Skeleton className="mt-2.5 h-6 w-16" />
+              <Skeleton className="mt-2 h-3 w-24" />
+            </div>
+          ))
+        ) : (
+          <>
+            <div className="border-b border-border/60 p-4 lg:border-b-0">
+              <p className="text-xs font-medium text-muted-foreground">{t('kpiLinks')}</p>
+              <p className="mt-1.5 font-heading text-xl font-semibold tracking-[-0.02em] tabular-nums text-foreground">
+                {analytics?.funnel.clicks.toLocaleString() ?? 0}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                {links.length} tracked links
+              </p>
+            </div>
+            <div className="border-b border-border/60 p-4 lg:border-b-0">
+              <p className="text-xs font-medium text-muted-foreground">{t('kpiHotLeads')}</p>
+              <p className="mt-1.5 font-heading text-xl font-semibold tracking-[-0.02em] tabular-nums text-warning">
+                {analytics?.summary.hotLeadCount ?? 0}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                Avg score {analytics?.summary.avgLeadScore ?? 0}/100
+              </p>
+            </div>
+            <div className="border-b border-border/60 p-4 lg:border-b-0">
+              <p className="text-xs font-medium text-muted-foreground">{t('kpiDrips')}</p>
+              <p className="mt-1.5 font-heading text-xl font-semibold tracking-[-0.02em] tabular-nums text-foreground">
+                {analytics?.summary.activeSequences ?? 0}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                {segments.length} smart segments
+              </p>
+            </div>
+            <div className="border-b border-border/60 p-4 lg:border-b-0">
+              <p className="text-xs font-medium text-muted-foreground">{t('kpiExperiments')}</p>
+              <p className="mt-1.5 font-heading text-xl font-semibold tracking-[-0.02em] tabular-nums text-foreground">
+                {campaigns.length}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                {analytics?.summary.runningExperiments ?? 0} live tests
+              </p>
+            </div>
+            <div className="col-span-2 bg-primary-soft/55 p-4 sm:col-span-2 lg:col-span-1">
+              <p className="text-xs font-medium text-muted-foreground">{t('kpiRevenue')}</p>
+              <p className="mt-1.5 font-heading text-xl font-semibold tracking-[-0.02em] tabular-nums text-primary">
+                {formatCurrency(analytics?.funnel.wonRevenue ?? 0, defaultCurrency)}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                {analytics?.funnel.redemptions ?? 0} coupon sales
+              </p>
+            </div>
+          </>
+        )}
       </div>
 
       {loading ? (
-        <div className="flex h-64 items-center justify-center rounded-2xl border border-border bg-card">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <SkeletonCard className="h-64" />
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="no-scrollbar flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/75 p-1 sm:w-fit">
-            <TabsTrigger value="presence" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.presence')}
-            </TabsTrigger>
-            <TabsTrigger value="links" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.links')}
-            </TabsTrigger>
-            <TabsTrigger value="leads" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.leads')}
-            </TabsTrigger>
-            <TabsTrigger value="drips" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.drips')}
-            </TabsTrigger>
-            <TabsTrigger value="campaigns" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.campaigns')}
-            </TabsTrigger>
-            <TabsTrigger value="roi" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.roi')}
-            </TabsTrigger>
+          <TabsList>
+            <TabsTrigger value="presence">{t('tabs.presence')}</TabsTrigger>
+            <TabsTrigger value="links">{t('tabs.links')}</TabsTrigger>
+            <TabsTrigger value="leads">{t('tabs.leads')}</TabsTrigger>
+            <TabsTrigger value="drips">{t('tabs.drips')}</TabsTrigger>
+            <TabsTrigger value="campaigns">{t('tabs.campaigns')}</TabsTrigger>
+            <TabsTrigger value="roi">{t('tabs.roi')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="presence">

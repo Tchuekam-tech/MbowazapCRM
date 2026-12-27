@@ -290,7 +290,7 @@ export function SettingsOverview({
               type="button"
               onClick={() => onSelect(section)}
               className={cn(
-                'apple-card group flex items-start gap-3.5 rounded-2xl border border-border/80 bg-card p-4 text-left transition-colors',
+                'surface-card group flex cursor-pointer items-start gap-3.5 rounded-xl border border-border/90 bg-card p-4 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/35',
                 'hover:border-primary/35 hover:bg-card-2',
               )}
             >

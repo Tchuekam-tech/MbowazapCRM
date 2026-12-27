@@ -80,10 +80,10 @@ export function AppearancePanel() {
                 aria-checked={isActive}
                 onClick={() => handleSelectLocale(loc)}
                 className={cn(
-                  "apple-card flex flex-col items-start gap-1 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-all",
+                  "surface-card flex cursor-pointer flex-col items-start gap-1 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/35",
                   isActive
-                    ? "border-primary ring-2 ring-primary/25"
-                    : "border-border hover:bg-muted/40",
+                    ? "border-primary ring-2 ring-primary/20"
+                    : "border-border/90 hover:bg-muted/40",
                 )}
               >
                 <div className="flex w-full items-center justify-between gap-1">
@@ -146,10 +146,10 @@ function ModeCard({
       aria-checked={isActive}
       aria-label={t("useMode", { mode })}
       className={cn(
-        "apple-card flex flex-col gap-3 rounded-2xl border bg-card p-3.5 text-left transition-all",
+        "surface-card flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-3.5 text-left transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/35",
         isActive
-          ? "border-primary ring-2 ring-primary/25"
-          : "border-border hover:bg-muted/40",
+          ? "border-primary ring-2 ring-primary/20"
+          : "border-border/90 hover:bg-muted/40",
       )}
     >
       {/* Mini macOS-style window preview */}
@@ -228,10 +228,10 @@ function ThemeCard({
       aria-pressed={isActive}
       aria-label={t("useTheme", { name })}
       className={cn(
-        "apple-card flex flex-col gap-3 rounded-2xl border bg-card p-4 text-left transition-all",
+        "surface-card flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring/35",
         isActive
-          ? "border-primary ring-2 ring-primary/25"
-          : "border-border hover:bg-muted/40",
+          ? "border-primary ring-2 ring-primary/20"
+          : "border-border/90 hover:bg-muted/40",
       )}
     >
       <div className="flex items-center justify-between">

@@ -207,10 +207,10 @@ export default function JoinPage() {
   // ----- Loading state (peek pending OR auth not yet resolved) -----
   if (peek === null || authedUserId === undefined) {
     return (
-      <Card className="w-full max-w-md border-border bg-card">
-        <CardContent className="flex flex-col items-center gap-3 py-12">
-          <Loader2 className="size-6 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{t('verifying')}</p>
+      <Card className="surface-elevated border-border/90 bg-card py-6">
+        <CardContent className="flex flex-col items-center gap-3 py-8">
+          <Loader2 className="size-5 animate-spin text-primary" />
+          <p className="text-[13px] text-muted-foreground">{t('verifying')}</p>
         </CardContent>
       </Card>
     );
@@ -220,39 +220,26 @@ export default function JoinPage() {
   if (!peek.ok) {
     const failKey = FAIL_KEY[peek.reason];
     return (
-      <Card className="w-full max-w-md border-border bg-card">
-        <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/10">
-            <MailX className="h-6 w-6 text-red-400" />
+      <Card className="surface-elevated border-border/90 bg-card py-6">
+        <CardHeader className="items-center justify-items-center px-6 text-center">
+          <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+            <MailX className="size-5" />
           </div>
-          <CardTitle className="text-xl text-foreground">
+          <CardTitle className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
             {t(`fail.${failKey}Title`)}
           </CardTitle>
-          <CardDescription className="text-muted-foreground">
+          <CardDescription className="text-[13px] text-muted-foreground">
             {t(`fail.${failKey}Body`)}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {/* For server_error the failure is transient — the network
-              flapped or the peek endpoint hiccupped. Try-again is
-              the right primary action; the "create account" /
-              "sign in" links stay as secondary options. Other
-              failure reasons (not_found / used / expired) are
-              terminal for this token, so no retry — just the
-              signup/sign-in escape hatches. */}
+        <CardContent className="flex flex-col gap-2.5 px-6">
           {peek.reason === 'server_error' ? (
             <>
-              <Button
-                onClick={loadPeekAndAuth}
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-              >
+              <Button size="lg" onClick={loadPeekAndAuth} className="w-full">
                 {t('tryAgain')}
               </Button>
               <Link href="/signup">
-                <Button
-                  variant="outline"
-                  className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
+                <Button variant="outline" size="lg" className="w-full">
                   {t('createNewAccount')}
                 </Button>
               </Link>
@@ -260,15 +247,12 @@ export default function JoinPage() {
           ) : (
             <>
               <Link href="/signup">
-                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+                <Button size="lg" className="w-full">
                   {t('createNewAccount')}
                 </Button>
               </Link>
               <Link href="/login">
-                <Button
-                  variant="outline"
-                  className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
+                <Button variant="outline" size="lg" className="w-full">
                   {t('signIn')}
                 </Button>
               </Link>
@@ -281,17 +265,17 @@ export default function JoinPage() {
 
   // ----- Peek OK -----
   const inviteHeader = (
-    <CardHeader className="items-center text-center">
-      <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-        <UsersRound className="h-6 w-6 text-primary" />
+    <CardHeader className="items-center justify-items-center px-6 text-center">
+      <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+        <UsersRound className="size-5" />
       </div>
-      <CardTitle className="text-xl text-foreground">
+      <CardTitle className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
         {t.rich('invitedTo', {
           name: peek.account_name,
           account: (chunks) => <span className="text-primary">{chunks}</span>,
         })}
       </CardTitle>
-      <CardDescription className="text-muted-foreground">
+      <CardDescription className="text-[13px] text-muted-foreground">
         {t.rich('joinAs', {
           role: tRoles(peek.role),
           date: new Date(peek.expires_at).toLocaleDateString(undefined, {
@@ -300,7 +284,7 @@ export default function JoinPage() {
             day: 'numeric',
           }),
           badge: (chunks) => (
-            <span className="inline-flex items-center gap-1 text-foreground">
+            <span className="inline-flex items-center gap-1 font-medium text-foreground">
               <ShieldCheck className="size-3.5 text-primary" />
               {chunks}
             </span>
@@ -314,13 +298,14 @@ export default function JoinPage() {
   if (authedUserId) {
     return (
       <>
-        <Card className="w-full max-w-md border-border bg-card">
+        <Card className="surface-elevated border-border/90 bg-card py-6">
           {inviteHeader}
-          <CardContent className="flex flex-col gap-3">
+          <CardContent className="flex flex-col gap-3 px-6">
             <Button
+              size="lg"
               onClick={handleAccept}
               disabled={accepting}
-              className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+              className="w-full"
             >
               {accepting ? (
                 <>
@@ -340,49 +325,35 @@ export default function JoinPage() {
           </CardContent>
         </Card>
 
-        {/* Conflict modal — opens when the redeem endpoint returns 409
-            (caller already in a shared account or has domain data).
-            Blocks the flow until the user picks a recovery action so
-            they aren't stuck retrying an inevitable failure. */}
         <Dialog
           open={conflictMessage !== null}
           onOpenChange={(open) => {
             if (!open) setConflictMessage(null);
           }}
         >
-          <DialogContent className="bg-popover border-border sm:max-w-md">
+          <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-popover-foreground">
-                <AlertTriangle className="size-4 text-amber-400" />
+              <DialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="size-4 text-warning" />
                 {t('conflictTitle', { name: peek.account_name })}
               </DialogTitle>
-              <DialogDescription className="text-muted-foreground">
-                {conflictMessage}
-              </DialogDescription>
+              <DialogDescription>{conflictMessage}</DialogDescription>
             </DialogHeader>
-            <div className="space-y-2 py-2 text-xs text-muted-foreground">
+            <div className="space-y-2 py-1 text-xs text-muted-foreground">
               <p>
                 {t.rich('conflictBody', {
                   name: peek.account_name,
                   account: (chunks) => (
-                    <span className="text-popover-foreground">{chunks}</span>
+                    <span className="font-medium text-popover-foreground">{chunks}</span>
                   ),
                 })}
               </p>
             </div>
-            <DialogFooter className="bg-popover border-border">
-              <Button
-                variant="outline"
-                onClick={() => setConflictMessage(null)}
-                className="border-border text-popover-foreground hover:bg-muted"
-              >
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConflictMessage(null)}>
                 {t('staySignedIn')}
               </Button>
-              <Button
-                onClick={handleSignOutAndRetry}
-                disabled={signingOut}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
-              >
+              <Button onClick={handleSignOutAndRetry} disabled={signingOut}>
                 {signingOut ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
@@ -401,19 +372,16 @@ export default function JoinPage() {
 
   // ----- Not authed: prompt to sign up or sign in -----
   return (
-    <Card className="w-full max-w-md border-border bg-card">
+    <Card className="surface-elevated border-border/90 bg-card py-6">
       {inviteHeader}
-      <CardContent className="flex flex-col gap-2">
+      <CardContent className="flex flex-col gap-2.5 px-6">
         <Link href={`/signup?invite=${encodeURIComponent(token!)}`}>
-          <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+          <Button size="lg" className="w-full">
             {t('createAndJoin')}
           </Button>
         </Link>
         <Link href={`/login?invite=${encodeURIComponent(token!)}`}>
-          <Button
-            variant="outline"
-            className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
+          <Button variant="outline" size="lg" className="w-full">
             {t('haveAccount')}
           </Button>
         </Link>

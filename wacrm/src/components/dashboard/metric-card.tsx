@@ -1,11 +1,9 @@
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react'
-import type { ComponentType } from 'react'
 import { cn } from '@/lib/utils'
 
 interface MetricCardProps {
   title: string
   value: string
-  icon?: ComponentType<{ className?: string }>
   delta?: {
     sign: number
     label: string
@@ -15,11 +13,11 @@ interface MetricCardProps {
 
 export function MetricCard({ title, value, delta, subtitle }: MetricCardProps) {
   return (
-    <div className="apple-card rounded-2xl border border-border/80 bg-card p-4 sm:p-5">
-      <p className="text-xs font-medium text-muted-foreground sm:text-[13px]">
+    <div className="surface-card rounded-xl border border-border/90 bg-card p-4 transition-colors hover:border-border sm:p-5">
+      <p className="text-[12.5px] font-medium text-muted-foreground">
         {title}
       </p>
-      <p className="mt-2 text-2xl leading-none font-semibold tracking-tight tabular-nums text-foreground sm:mt-2.5 sm:text-[28px]">
+      <p className="mt-2 font-heading text-2xl leading-none font-semibold tracking-[-0.03em] tabular-nums text-foreground sm:text-[26px]">
         {value}
       </p>
       {delta ? (
@@ -34,15 +32,15 @@ export function MetricCard({ title, value, delta, subtitle }: MetricCardProps) {
 function DeltaRow({ sign, label }: { sign: number; label: string }) {
   const tone =
     sign > 0
-      ? 'text-emerald-700 dark:text-emerald-400'
+      ? 'text-success'
       : sign < 0
-        ? 'text-rose-700 dark:text-rose-400'
+        ? 'text-destructive'
         : 'text-muted-foreground'
   const Arrow = sign > 0 ? ArrowUp : sign < 0 ? ArrowDown : Minus
   return (
     <div className={cn('mt-2.5 flex items-center gap-1 text-xs font-medium', tone)}>
-      <Arrow className="h-3.5 w-3.5" aria-hidden />
-      <span className="tabular-nums">{label}</span>
+      <Arrow className="size-3.5 shrink-0" aria-hidden />
+      <span className="truncate tabular-nums">{label}</span>
     </div>
   )
 }

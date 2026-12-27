@@ -506,7 +506,7 @@ export function ContactDetailView({
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-muted-foreground text-xs">
-                      {t('phone')} <span className="text-red-400">*</span>
+                      {t('phone')} <span className="text-rose-700 dark:text-rose-400">*</span>
                     </Label>
                     <Input
                       value={editPhone}
@@ -741,7 +741,7 @@ export function ContactDetailView({
                               className={
                                 deal.status === 'won'
                                   ? 'text-primary'
-                                  : 'text-red-400'
+                                  : 'text-rose-700 dark:text-rose-400'
                               }
                             >
                               {deal.status}

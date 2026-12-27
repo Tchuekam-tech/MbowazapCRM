@@ -7,22 +7,26 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
 import {
+  AlertCircle,
   CheckCheck,
   Loader2,
+  RefreshCw,
   ShieldAlert,
   UserPlus,
 } from "lucide-react";
 import { BellSvg, IntelligenceSvg, SparkPulseSvg } from "@/components/icons/app-svg";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageSkeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
 let notificationsPageChannelSeq = 0;
 
-// Icon per notification type — includes Jarvis 24/7 AI alert types added in
-// migration 052 alongside classic conversation assignment alerts.
 const TYPE_ICON: Record<Notification["type"], ComponentType<{ className?: string }>> = {
   conversation_assigned: UserPlus,
   jarvis_alert: SparkPulseSvg,
@@ -40,9 +44,8 @@ export default function NotificationsPage() {
   const t = useTranslations("Notifications");
   const router = useRouter();
   const { accountId } = useAuth();
-  const [notifications, setNotifications] = useState<Notification[] | null>(
-    null,
-  );
+  const [notifications, setNotifications] = useState<Notification[] | null>(null);
+  const [filter, setFilter] = useState<"all" | "unread">("all");
   const [error, setError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
 
@@ -60,6 +63,7 @@ export default function NotificationsPage() {
       return;
     }
     setNotifications((data ?? []) as Notification[]);
+    setError(null);
   }, [accountId]);
 
   useEffect(() => {
@@ -67,8 +71,6 @@ export default function NotificationsPage() {
     load();
   }, [load]);
 
-  // Realtime — new assignments appear without a refresh, and a
-  // "mark all read" fired from another tab/device stays in sync here.
   useEffect(() => {
     const supabase = createClient();
     const channel = supabase
@@ -107,8 +109,6 @@ export default function NotificationsPage() {
 
   const markRead = useCallback(
     async (id: string) => {
-      // Optimistic — the row is already visually "read" by the time the
-      // request lands, so the UI doesn't wait on the round-trip.
       setNotifications(
         (prev) =>
           prev?.map((n) =>
@@ -168,62 +168,86 @@ export default function NotificationsPage() {
 
   if (error) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          {t("retry")}
-        </Button>
+      <div className="space-y-5">
+        <PageHeader title={t("title")} description={t("description")} />
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>{error}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-3.5" />
+            {t("retry")}
+          </Button>
+        </Alert>
       </div>
     );
   }
 
   if (notifications === null) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    );
+    return <PageSkeleton cards={3} />;
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("description")}
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={unreadIds.length === 0 || markingAll}
-          onClick={markAllRead}
-        >
-          {markingAll ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <CheckCheck className="h-4 w-4" />
-          )}
-          {t("markAllRead")}
-        </Button>
-      </div>
+  const visible =
+    filter === "unread"
+      ? notifications.filter((n) => !n.read_at)
+      : notifications;
 
-      {notifications.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft">
-            <BellSvg className="h-6 w-6 text-primary" />
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="flex items-center rounded-lg border border-border/80 bg-muted/65 p-0.5">
+              {(["all", "unread"] as const).map((tabId) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => setFilter(tabId)}
+                  className={cn(
+                    "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all",
+                    filter === tabId
+                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tabId}
+                  {tabId === "unread" && unreadIds.length > 0 && (
+                    <span className="ml-1.5 rounded bg-primary-soft px-1 text-[10px] font-semibold text-primary tabular-nums">
+                      {unreadIds.length}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unreadIds.length === 0 || markingAll}
+              onClick={markAllRead}
+            >
+              {markingAll ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <CheckCheck className="size-3.5" />
+              )}
+              {t("markAllRead")}
+            </Button>
           </div>
-          <p className="mt-3 text-sm font-medium text-foreground">
-            {t("emptyTitle")}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("emptyDesc")}
-          </p>
-        </div>
+        }
+      />
+
+      {visible.length === 0 ? (
+        <EmptyState
+          icon={BellSvg}
+          title={t("emptyTitle")}
+          description={t("emptyDesc")}
+        />
       ) : (
-        <ul className="space-y-2">
-          {notifications.map((n) => {
+        <ul className="surface-card divide-y divide-border/70 overflow-hidden rounded-xl border border-border/90 bg-card">
+          {visible.map((n) => {
             const Icon = TYPE_ICON[n.type] ?? BellSvg;
             const isUnread = !n.read_at;
             return (
@@ -232,32 +256,35 @@ export default function NotificationsPage() {
                   type="button"
                   onClick={() => handleClick(n)}
                   className={cn(
-                    "flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors",
+                    "relative flex w-full cursor-pointer items-start gap-3.5 px-4 py-3.5 text-left transition-colors sm:px-5",
                     isUnread
-                      ? "border-primary/30 bg-primary/5 hover:border-primary/50"
-                      : "border-border bg-card hover:border-border/70",
+                      ? "bg-primary-soft/35 hover:bg-primary-soft/55"
+                      : "hover:bg-muted/45",
                   )}
                 >
+                  {isUnread && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-full bg-primary"
+                    />
+                  )}
                   <div
                     className={cn(
-                      "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg",
-                      isUnread ? "bg-primary/15" : "bg-muted",
+                      "flex size-9 shrink-0 items-center justify-center rounded-lg border",
+                      isUnread
+                        ? "border-primary/20 bg-primary-soft text-primary"
+                        : "border-border/80 bg-muted/60 text-muted-foreground",
                     )}
                     aria-hidden
                   >
-                    <Icon
-                      className={cn(
-                        "h-5 w-5",
-                        isUnread ? "text-primary" : "text-muted-foreground",
-                      )}
-                    />
+                    <Icon className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span
                         className={cn(
-                          "truncate text-sm font-semibold",
-                          isUnread ? "text-foreground" : "text-muted-foreground",
+                          "truncate text-[13.5px] font-semibold",
+                          isUnread ? "text-foreground" : "text-foreground/80",
                         )}
                       >
                         {n.title}
@@ -265,7 +292,7 @@ export default function NotificationsPage() {
                       {isUnread && (
                         <span
                           aria-label={t("unread")}
-                          className="h-2 w-2 flex-shrink-0 rounded-full bg-primary"
+                          className="size-1.5 shrink-0 rounded-full bg-primary"
                         />
                       )}
                     </div>
@@ -274,7 +301,7 @@ export default function NotificationsPage() {
                         {n.body}
                       </p>
                     )}
-                    <p className="mt-1 text-[11px] text-muted-foreground/70">
+                    <p className="mt-1 text-[11px] text-muted-foreground/75 tabular-nums">
                       {formatNotificationTime(n.created_at)}
                     </p>
                   </div>

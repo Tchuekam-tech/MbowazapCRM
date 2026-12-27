@@ -359,8 +359,9 @@ export function ConversationList({
               return (
                 <button
                   key={id}
+                  type="button"
                   onClick={() => toggleTag(id)}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground hover:bg-muted/70"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] text-foreground hover:bg-muted/70"
                 >
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -373,16 +374,18 @@ export function ConversationList({
             })}
             {selectedCompany && (
               <button
+                type="button"
                 onClick={() => setSelectedCompany(null)}
-                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground hover:bg-muted/70"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] text-foreground hover:bg-muted/70"
               >
                 <span className="max-w-24 truncate">{selectedCompany}</span>
                 <X className="h-3 w-3" />
               </button>
             )}
             <button
+              type="button"
               onClick={clearContactFilters}
-              className="px-1 text-[11px] text-muted-foreground hover:text-foreground"
+              className="cursor-pointer px-1 text-[11px] text-muted-foreground hover:text-foreground"
             >
               {t("clearAll")}
             </button>
@@ -452,19 +455,26 @@ function ConversationItem({
 
   return (
     <button
+      type="button"
       onClick={handleClick}
       className={cn(
-        "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50",
-        isActive && "border-l-2 border-primary bg-muted/70"
+        "relative flex w-full cursor-pointer items-start gap-3 border-b border-border/50 px-3.5 py-3 text-left transition-colors hover:bg-muted/45",
+        isActive && "bg-primary-soft/60"
       )}
     >
+      {isActive && (
+        <span
+          aria-hidden
+          className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-full bg-primary"
+        />
+      )}
       {/* Avatar */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
+      <div className="flex size-9.5 shrink-0 items-center justify-center rounded-full bg-muted text-[13px] font-semibold text-foreground">
         {contact?.avatar_url ? (
           <img
             src={contact.avatar_url}
             alt={displayName}
-            className="h-10 w-10 rounded-full object-cover"
+            className="size-9.5 rounded-full object-cover"
           />
         ) : (
           initials
@@ -474,10 +484,12 @@ function ConversationItem({
       {/* Content */}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm font-medium text-foreground">
+          <span className="truncate text-[13.5px] font-medium text-foreground">
             {displayName}
           </span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
+          <span className="shrink-0 text-[10.5px] text-muted-foreground tabular-nums">
+            {timeAgo}
+          </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="truncate text-xs text-muted-foreground">
@@ -485,13 +497,13 @@ function ConversationItem({
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {conversation.unread_count > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+              <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
                 {conversation.unread_count}
               </span>
             )}
             <span
               className={cn(
-                "h-2 w-2 rounded-full",
+                "size-1.5 rounded-full",
                 STATUS_COLORS[conversation.status]
               )}
               title={conversation.status}

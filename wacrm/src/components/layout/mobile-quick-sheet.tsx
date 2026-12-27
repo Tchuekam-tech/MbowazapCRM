@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Loader2, Play } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { useMobileChrome } from "./mobile-chrome-context";
 import {
   AgentsSvg,
@@ -85,7 +84,6 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
     }
   };
 
-  // Group 1: Immediate Creation Actions (no overlap with bottom dock tabs)
   const createActions: SheetLink[] = [
     {
       href: "/contacts",
@@ -113,7 +111,6 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
     },
   ];
 
-  // Group 2: Secondary Workspaces (strictly destinations NOT in the 4-tab bottom dock)
   const secondaryWorkspaces: Array<{
     href: string;
     label: string;
@@ -131,18 +128,18 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
         type="button"
         aria-label={t("closeActions")}
         onClick={close}
-        className="absolute inset-0 bg-background/60 backdrop-blur-sm animate-in fade-in duration-150"
+        className="absolute inset-0 bg-black/45 backdrop-blur-[2px] animate-in fade-in duration-150 dark:bg-black/65"
       />
 
       <div
-        className="apple-elevated relative z-10 mx-3 max-h-[82dvh] overflow-y-auto rounded-[28px] border border-border bg-card p-5 animate-in slide-in-from-bottom-6 duration-200"
-        style={{ marginBottom: "calc(5.2rem + env(safe-area-inset-bottom))" }}
+        className="surface-elevated relative z-10 max-h-[82dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card px-5 pt-3 animate-in slide-in-from-bottom-4 duration-200"
+        style={{ paddingBottom: "calc(5.25rem + env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/25" />
+        <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-border" />
 
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
               {t("sheetTitle")}
             </h2>
             <p className="text-xs text-muted-foreground">{t("sheetSubtitle")}</p>
@@ -151,9 +148,9 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
             type="button"
             onClick={close}
             aria-label={t("closeActions")}
-            className="tap-press flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
+            className="tap-press flex size-8 cursor-pointer items-center justify-center rounded-lg bg-muted text-muted-foreground hover:text-foreground"
           >
-            <CloseSvg className="h-4 w-4" />
+            <CloseSvg className="size-4" />
           </button>
         </div>
 
@@ -162,31 +159,31 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
           type="button"
           onClick={() => void handleRunJarvisScan()}
           disabled={scanning}
-          className="tap-press mb-4 flex w-full items-center justify-between rounded-2xl border border-primary/25 bg-primary-soft px-4 py-3.5 text-left transition-colors hover:bg-primary-soft-2"
+          className="tap-press mb-4 flex w-full cursor-pointer items-center justify-between rounded-xl border border-primary/25 bg-primary-soft px-3.5 py-3 text-left transition-colors hover:bg-primary-soft-2"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               {scanning ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
+                <Loader2 className="size-4.5 animate-spin" />
               ) : (
-                <IntelligenceSvg className="h-5 w-5" />
+                <IntelligenceSvg className="size-4.5" />
               )}
             </div>
             <div>
-              <p className="text-sm font-semibold text-foreground">{t("sheetRunScan")}</p>
+              <p className="text-[13.5px] font-semibold text-foreground">{t("sheetRunScan")}</p>
               <p className="text-[11px] text-muted-foreground">{t("sheetRunScanSub")}</p>
             </div>
           </div>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-card text-primary shadow-xs">
-            <Play className="h-3.5 w-3.5" />
+          <span className="flex size-7 items-center justify-center rounded-lg border border-border/70 bg-card text-primary">
+            <Play className="size-3.5" />
           </span>
         </button>
 
         {/* Create & Run */}
-        <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <p className="mb-2 text-[10.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
           Create & Run
         </p>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           {createActions.map((tile) => {
             const Icon = tile.icon;
             return (
@@ -194,14 +191,14 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
                 key={tile.href}
                 href={tile.href}
                 onClick={close}
-                className="tap-press flex items-center gap-2.5 rounded-2xl border border-border bg-muted/35 p-3 text-foreground transition-colors hover:bg-muted/60"
+                className="tap-press flex items-center gap-2.5 rounded-xl border border-border/90 bg-card p-3 text-foreground transition-colors hover:bg-muted/50"
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card text-primary shadow-xs">
-                  <Icon className="h-4 w-4" />
+                <div className="flex size-8.5 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                  <Icon className="size-4" />
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold">{tile.label}</p>
-                  <p className="truncate text-[10px] text-muted-foreground">
+                  <p className="truncate text-[10.5px] text-muted-foreground">
                     {tile.sub}
                   </p>
                 </div>
@@ -211,10 +208,10 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
         </div>
 
         {/* Secondary Workspaces */}
-        <p className="mt-4 mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <p className="mt-4 mb-2 text-[10.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
           More Workspaces
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {secondaryWorkspaces.map((ws) => {
             const Icon = ws.icon;
             return (
@@ -222,9 +219,9 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
                 key={ws.href}
                 href={ws.href}
                 onClick={close}
-                className="tap-press inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted"
+                className="tap-press inline-flex items-center gap-1.5 rounded-lg border border-border/90 bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
               >
-                <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+                <Icon className="size-3.5 text-muted-foreground" />
                 {ws.label}
               </Link>
             );
@@ -235,11 +232,9 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
               close();
               onOpenSidebar();
             }}
-            className={cn(
-              "tap-press inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold text-foreground",
-            )}
+            className="tap-press inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground"
           >
-            <MenuSvg className="h-3.5 w-3.5" />
+            <MenuSvg className="size-3.5" />
             {t("sheetAllMenu")}
           </button>
         </div>

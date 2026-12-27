@@ -385,10 +385,10 @@ export function JarvisCommandTab({
 
   const healthColor =
     ecosystem.healthScore >= 75
-      ? 'text-emerald-400'
+      ? 'text-success'
       : ecosystem.healthScore >= 50
-        ? 'text-amber-400'
-        : 'text-rose-400';
+        ? 'text-warning'
+        : 'text-destructive';
 
   const visibleCampaigns = campaigns
     .filter((c) => c.status !== 'cancelled')
@@ -411,7 +411,7 @@ export function JarvisCommandTab({
             </div>
             <div className="flex items-center gap-3">
               <div className="text-right">
-                <p className={`text-3xl font-bold leading-none ${healthColor}`}>
+                <p className={`text-3xl font-semibold tracking-[-0.03em] leading-none tabular-nums ${healthColor}`}>
                   {ecosystem.healthScore}
                   <span className="text-sm font-normal text-muted-foreground">/100</span>
                 </p>
@@ -430,21 +430,21 @@ export function JarvisCommandTab({
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
               {pillars.map((p) => {
                 const Icon = p.icon;
                 const pct = Math.round((p.score / p.max) * 100);
                 return (
                   <div
                     key={p.label}
-                    className="rounded-lg border border-border bg-muted/30 p-3"
+                    className="rounded-lg border border-border/80 bg-muted/30 p-3"
                   >
-                    <div className="flex items-center justify-between text-xs font-medium text-foreground">
-                      <span className="flex items-center gap-1.5">
-                        <Icon className="h-3.5 w-3.5 text-primary" />
-                        {p.label}
+                    <div className="flex items-center justify-between gap-1 text-xs font-medium text-foreground">
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        <Icon className="size-3.5 shrink-0 text-primary" />
+                        <span className="truncate">{p.label}</span>
                       </span>
-                      <span className="font-semibold">
+                      <span className="shrink-0 font-semibold tabular-nums">
                         {p.score}/{p.max}
                       </span>
                     </div>
@@ -500,10 +500,10 @@ export function JarvisCommandTab({
                 {config.autonomy_mode}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+            <div className="flex items-center justify-between rounded-lg border border-border/80 px-3 py-2">
               <span className="text-xs text-muted-foreground">Human Typing Sim</span>
               <span
-                className={`text-xs font-semibold ${config.typing_simulation_enabled ? 'text-emerald-400' : 'text-muted-foreground'
+                className={`text-xs font-semibold ${config.typing_simulation_enabled ? 'text-success' : 'text-muted-foreground'
                   }`}
               >
                 {config.typing_simulation_enabled
@@ -539,14 +539,14 @@ export function JarvisCommandTab({
             </div>
 
             {ecosystem.knowledge.companyProfileCompleteness < 50 && (
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs leading-relaxed text-warning">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
                 <div>
                   Connect your Company Bio, website links, or business docs so {config.agent_name} speaks accurately for your brand.
                   <button
                     type="button"
                     onClick={() => onOpenTab('knowledge')}
-                    className="ml-1 font-semibold underline"
+                    className="ml-1 cursor-pointer font-semibold underline"
                   >
                     Open Knowledge Hub
                   </button>
@@ -562,8 +562,8 @@ export function JarvisCommandTab({
         <Card className="border-primary/30">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Radio className={`h-4 w-4 text-primary ${hasRunningCampaign ? 'animate-pulse' : ''}`} />
+              <CardTitle className="flex items-center gap-2 text-[15px]">
+                <Radio className="size-4 text-primary" />
                 Live Personalized Outreach Campaigns ({visibleCampaigns.length})
               </CardTitle>
               <CardDescription>
@@ -605,33 +605,33 @@ export function JarvisCommandTab({
                       <div className="flex flex-wrap items-center gap-2">
                         <h4 className="text-sm font-semibold text-foreground">{camp.name}</h4>
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${badge.className}`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold uppercase ${badge.className}`}
                         >
                           {camp.status === 'running' && (
-                            <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
+                            <span className="size-1.5 rounded-full bg-success" />
                           )}
                           {badge.label}
                         </span>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
                           Random delay: {camp.min_delay_seconds}s–{camp.max_delay_seconds}s
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 text-xs">
-                        <span className="font-semibold text-emerald-400">
+                      <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+                        <span className="font-semibold text-success">
                           Sent: {camp.sent_count}/{camp.total_recipients}
                         </span>
                         <span className="text-muted-foreground">Pending: {pendingCount}</span>
                         {camp.failed_count > 0 && (
-                          <span className="text-rose-400">Failed: {camp.failed_count}</span>
+                          <span className="font-medium text-destructive">Failed: {camp.failed_count}</span>
                         )}
                         {camp.replied_count > 0 && (
-                          <span className="font-semibold text-sky-400">
+                          <span className="font-semibold text-info">
                             Replied: {camp.replied_count}
                           </span>
                         )}
                         {camp.skipped_invalid_count > 0 && (
-                          <span className="text-amber-700 dark:text-amber-400">
+                          <span className="text-warning">
                             Skipped (no phone): {camp.skipped_invalid_count}
                           </span>
                         )}
@@ -800,10 +800,10 @@ export function JarvisCommandTab({
                                 <span
                                   className={
                                     r.status === 'failed'
-                                      ? 'text-rose-400'
+                                      ? 'font-medium text-destructive'
                                       : r.status === 'replied'
-                                        ? 'font-semibold text-sky-400'
-                                        : 'text-emerald-400'
+                                        ? 'font-semibold text-info'
+                                        : 'font-medium text-success'
                                   }
                                 >
                                   {r.status.toUpperCase()}
@@ -862,7 +862,7 @@ export function JarvisCommandTab({
 
           <div
             ref={scrollRef}
-            className="h-[46dvh] min-h-[260px] space-y-3 overflow-y-auto rounded-[20px] border border-border bg-muted/20 p-4 sm:h-80"
+            className="h-[46dvh] min-h-[260px] space-y-3 overflow-y-auto rounded-xl border border-border/80 bg-muted/25 p-4 sm:h-80"
           >
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-sm text-muted-foreground">

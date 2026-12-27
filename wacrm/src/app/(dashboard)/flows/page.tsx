@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  AlertCircle,
   Workflow,
   Plus,
   Trash2,
@@ -16,12 +17,18 @@ import {
   HelpCircle,
   UserPlus,
   FileText,
+  RefreshCw,
 } from "lucide-react";
 
 import { useTranslations } from "next-intl";
 import { useCan } from "@/hooks/use-can";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageSkeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -33,14 +40,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-
-/**
- * Flows list page.
- *
- * Open to every authenticated user. Flows is in soft-GA — the "Beta"
- * chip in the header is the only remaining signal that the surface
- * is new. The previous per-account beta gate was removed in PR #134.
- */
 
 interface FlowRow {
   id: string;
@@ -61,10 +60,10 @@ const STATUS_LABELS = (t: ReturnType<typeof useTranslations>): Record<FlowRow["s
   archived: t("statusArchived"),
 });
 
-const STATUS_COLORS: Record<FlowRow["status"], string> = {
-  draft: "border-border bg-muted text-muted-foreground",
-  active: "border-emerald-600/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-  archived: "border-border bg-muted/50 text-muted-foreground",
+const STATUS_VARIANTS: Record<FlowRow["status"], "secondary" | "success" | "outline"> = {
+  draft: "secondary",
+  active: "success",
+  archived: "outline",
 };
 
 interface TemplateSummary {
@@ -88,45 +87,44 @@ export default function FlowsPage() {
   const t = useTranslations("Flows.list");
   const [flows, setFlows] = useState<FlowRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<FlowRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadFlows = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [flowsRes, tmplRes] = await Promise.all([
+        fetch("/api/flows"),
+        fetch("/api/flows/templates"),
+      ]);
+      if (!flowsRes.ok) {
+        throw new Error(`Failed to load flows (${flowsRes.status})`);
+      }
+      const flowsJson = (await flowsRes.json()) as { flows: FlowRow[] };
+      setFlows(flowsJson.flows ?? []);
+      if (tmplRes.ok) {
+        const tmplJson = (await tmplRes.json()) as {
+          templates: TemplateSummary[];
+        };
+        setTemplates(tmplJson.templates ?? []);
+      }
+    } catch (err) {
+      console.error(err);
+      setLoadError(t("loadError"));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [flowsRes, tmplRes] = await Promise.all([
-          fetch("/api/flows"),
-          fetch("/api/flows/templates"),
-        ]);
-        if (!flowsRes.ok) {
-          throw new Error(`Failed to load flows: ${flowsRes.status}`);
-        }
-        const flowsJson = (await flowsRes.json()) as { flows: FlowRow[] };
-        if (!cancelled) setFlows(flowsJson.flows ?? []);
-        // Templates endpoint is forward-looking — if it 404s on an
-        // older deployment, gracefully fall through.
-        if (tmplRes.ok) {
-          const tmplJson = (await tmplRes.json()) as {
-            templates: TemplateSummary[];
-          };
-          if (!cancelled) setTemplates(tmplJson.templates ?? []);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error(err);
-          toast.error(t("loadError"));
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void loadFlows();
+  }, [loadFlows]);
 
   async function handleCreate() {
     if (!newName.trim()) return;
@@ -177,57 +175,71 @@ export default function FlowsPage() {
     }
   }
 
-  async function handleDelete(flow: FlowRow) {
-    const yes = window.confirm(t("deleteConfirm", { name: flow.name }));
-    if (!yes) return;
+  async function confirmDeleteFlow() {
+    if (!pendingDelete) return;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/flows/${flow.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/flows/${pendingDelete.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
-      setFlows((prev) => prev.filter((f) => f.id !== flow.id));
+      setFlows((prev) => prev.filter((f) => f.id !== pendingDelete.id));
       toast.success(t("deleteSuccess"));
+      setPendingDelete(null);
     } catch (err) {
       console.error(err);
       toast.error(t("deleteError"));
+    } finally {
+      setDeleting(false);
     }
   }
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <PageSkeleton cards={3} />;
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-foreground">{t("title")}</h1>
-            <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-              {t("beta")}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("description")}
-          </p>
-        </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason="create flows"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus className="h-4 w-4" />
-          {t("newFlow")}
-        </GatedButton>
-      </header>
+    <div className="space-y-5">
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        badge={<Badge variant="warning">{t("beta")}</Badge>}
+        actions={
+          <GatedButton
+            canAct={canCreate}
+            gateReason="create flows"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus className="size-4" />
+            {t("newFlow")}
+          </GatedButton>
+        }
+      />
 
-      {flows.length === 0 ? (
+      {loadError ? (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>{loadError}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadFlows()}>
+            <RefreshCw className="size-3.5" />
+            Retry
+          </Button>
+        </Alert>
+      ) : flows.length === 0 ? (
         <EmptyState
-          onCreate={() => setCreateOpen(true)}
-          canCreate={canCreate}
-          t={t}
+          icon={Workflow}
+          title={t("emptyTitle")}
+          description={t("emptyDesc")}
+          action={
+            <GatedButton
+              canAct={canCreate}
+              gateReason="create flows"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="size-4" />
+              {t("createFirst")}
+            </GatedButton>
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -236,7 +248,7 @@ export default function FlowsPage() {
               key={flow.id}
               flow={flow}
               onEdit={() => router.push(`/flows/${flow.id}`)}
-              onDelete={() => handleDelete(flow)}
+              onDelete={() => setPendingDelete(flow)}
               t={t}
             />
           ))}
@@ -244,24 +256,18 @@ export default function FlowsPage() {
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        {/* `sm:max-w-4xl` not `max-w-4xl` — shadcn's DialogContent has
-            `sm:max-w-sm` baked into its default classes. Without the
-            sm: prefix our override applies at base only and the
-            sm-scoped 384px wins at every real desktop breakpoint. */}
-        <DialogContent className="sm:max-w-4xl bg-popover text-popover-foreground">
+        <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>{t("createTitle")}</DialogTitle>
-            <DialogDescription className="text-muted-foreground">
-              {t("createDesc")}
-            </DialogDescription>
+            <DialogDescription>{t("createDesc")}</DialogDescription>
           </DialogHeader>
 
           {templates.length > 0 && (
-            <div className="space-y-3">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            <div className="space-y-2.5">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                 {t("startTemplate")}
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {templates.map((template) => {
                   const Icon = TEMPLATE_ICONS[template.icon] ?? FileText;
                   return (
@@ -270,16 +276,16 @@ export default function FlowsPage() {
                       type="button"
                       onClick={() => handleUseTemplate(template.slug)}
                       disabled={creating}
-                      className="flex flex-col gap-2.5 rounded-lg border border-border bg-background p-4 text-left transition-colors hover:border-primary/40 hover:bg-muted disabled:opacity-50"
+                      className="flex cursor-pointer flex-col gap-2 rounded-xl border border-border/90 bg-card p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-card-2 disabled:opacity-50"
                     >
-                      <Icon className="h-5 w-5 text-primary" />
-                      <span className="text-sm font-semibold text-popover-foreground">
+                      <Icon className="size-4 text-primary" />
+                      <span className="text-[13.5px] font-semibold text-foreground">
                         {template.name}
                       </span>
                       <span className="text-xs leading-relaxed text-muted-foreground">
                         {template.description}
                       </span>
-                      <span className="mt-auto border-t border-border pt-2 text-[11px] text-muted-foreground">
+                      <span className="mt-auto border-t border-border/70 pt-2 text-[11px] text-muted-foreground tabular-nums">
                         {t("nodeCount", { count: template.node_count })}
                       </span>
                     </button>
@@ -289,15 +295,14 @@ export default function FlowsPage() {
             </div>
           )}
 
-          <div className="space-y-2 border-t border-border pt-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-2 border-t border-border/80 pt-4">
+            <p className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
               {t("startBlank")}
             </p>
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={t("placeholderName")}
-              className="bg-muted"
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleCreate();
               }}
@@ -306,52 +311,30 @@ export default function FlowsPage() {
 
           <DialogFooter>
             <Button
-              variant="ghost"
+              variant="outline"
               onClick={() => setCreateOpen(false)}
               disabled={creating}
             >
               {t("cancel")}
             </Button>
             <Button onClick={handleCreate} disabled={!newName.trim() || creating}>
-              {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+              {creating && <Loader2 className="size-4 animate-spin" />}
               {t("createBlank")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
 
-function EmptyState({
-  onCreate,
-  canCreate,
-  t,
-}: {
-  onCreate: () => void;
-  canCreate: boolean;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/50 px-6 py-16 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-        <Workflow className="h-6 w-6 text-muted-foreground" />
-      </div>
-      <h2 className="mt-4 text-base font-medium text-foreground">
-        {t("emptyTitle")}
-      </h2>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {t("emptyDesc")}
-      </p>
-      <GatedButton
-        canAct={canCreate}
-        gateReason="create flows"
-        onClick={onCreate}
-        className="mt-5"
-      >
-        <Plus className="h-4 w-4" />
-        {t("createFirst")}
-      </GatedButton>
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={t("delete")}
+        description={t("deleteConfirm", { name: pendingDelete?.name ?? "" })}
+        confirmLabel={t("delete")}
+        cancelLabel={t("cancel")}
+        loading={deleting}
+        onConfirm={confirmDeleteFlow}
+      />
     </div>
   );
 }
@@ -375,49 +358,46 @@ function FlowCard({
         ? Archive
         : PauseCircle;
   return (
-    <div className="apple-card flex flex-col rounded-2xl border border-border/80 bg-card p-5 transition-colors hover:border-border">
+    <div className="surface-card flex flex-col rounded-xl border border-border/90 bg-card p-5 transition-colors hover:border-border">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Workflow className="h-4 w-4 shrink-0 text-primary" />
-          <h3 className="truncate text-sm font-semibold text-foreground">
+          <Workflow className="size-4 shrink-0 text-primary" />
+          <h3 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-foreground">
             {flow.name}
           </h3>
         </div>
         <Badge
-          variant="outline"
-          className={cn(
-            "shrink-0 gap-1 text-[10px]",
-            STATUS_COLORS[flow.status],
-          )}
+          variant={STATUS_VARIANTS[flow.status]}
+          className={cn("shrink-0 gap-1")}
         >
-          <StatusIcon className="h-3 w-3" />
+          <StatusIcon className="size-3" />
           {STATUS_LABELS(t)[flow.status]}
         </Badge>
       </div>
 
-      <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
         {flow.description || triggerSummary}
       </p>
 
-      <div className="mt-4 flex items-center gap-3 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <MessageSquare className="h-3 w-3" />
+      <div className="mt-4 flex items-center gap-3 text-[11.5px] text-muted-foreground tabular-nums">
+        <span className="inline-flex items-center gap-1.5">
+          <MessageSquare className="size-3" />
           {t("runCount", { count: flow.execution_count })}
         </span>
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-2 border-t border-border pt-3">
+      <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-border/80 pt-3">
         <Button variant="ghost" size="sm" onClick={onEdit}>
-          <Pencil className="h-3.5 w-3.5" />
+          <Pencil className="size-3.5" />
           {t("edit")}
         </Button>
         <Button
           variant="ghost"
           size="sm"
           onClick={onDelete}
-          className="text-rose-700 hover:bg-rose-500/10 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-300"
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="size-3.5" />
           {t("delete")}
         </Button>
       </div>

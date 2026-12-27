@@ -16,6 +16,7 @@ import { MobileBottomDock } from "@/components/layout/mobile-bottom-dock";
 import { MobileQuickSheet } from "@/components/layout/mobile-quick-sheet";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { BrowserNotificationsListener } from "@/components/notifications/browser-notifications-listener";
+import { MboWazapMark } from "@/components/icons/app-svg";
 import { cn } from "@/lib/utils";
 
 function DashboardShellInner({ children }: { children: React.ReactNode }) {
@@ -39,9 +40,14 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   if (loading) {
     return (
       <div className="flex h-[100dvh] items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="text-sm text-muted-foreground">{t("loading")}</p>
+        <div className="flex flex-col items-center gap-3.5">
+          <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-xs">
+            <MboWazapMark className="size-5" />
+          </div>
+          <div className="h-1 w-24 overflow-hidden rounded-full bg-muted">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+          </div>
+          <p className="text-xs font-medium text-muted-foreground">{t("loading")}</p>
         </div>
       </div>
     );
@@ -64,7 +70,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
             "flex-1",
             isInboxRoute
               ? "flex min-h-0 flex-col overflow-hidden p-0"
-              : "overflow-y-auto px-4 py-5 sm:px-6 sm:py-6",
+              : "overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7",
             !isInboxRoute && !hideMobileDock && "pb-mobile-dock",
           )}
         >
@@ -74,7 +80,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
               {children}
             </>
           ) : (
-            <div className="mx-auto w-full max-w-[1440px]">
+            <div className="mx-auto w-full max-w-[1380px]">
               <AccountAccessAlert />
               {children}
             </div>

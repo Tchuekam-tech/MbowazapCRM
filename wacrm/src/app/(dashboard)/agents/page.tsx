@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { SkeletonCard } from '@/components/ui/skeleton';
 import { AiPlayground } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
@@ -39,43 +42,31 @@ export default function AgentsPage() {
   }, []);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('title')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('description')}
-          </p>
+    <div className="space-y-5">
+      <PageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <Button variant="outline" size="sm" render={<Link href="/jarvis?tab=knowledge" />}>
+            <IntelligenceSvg className="size-3.5 text-primary" />
+            Company DNA &amp; Web Knowledge
+            <ArrowRightSvg className="size-3.5 text-muted-foreground" />
+          </Button>
+        }
+      />
+
+      {!decided ? (
+        <div className="space-y-4">
+          <SkeletonCard className="h-12 w-72" />
+          <SkeletonCard className="h-72" />
         </div>
-
-        <Link
-          href="/jarvis?tab=knowledge"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-        >
-          <IntelligenceSvg className="h-3.5 w-3.5 text-primary" />
-          Company DNA & Web Knowledge
-          <ArrowRightSvg className="h-3.5 w-3.5 text-muted-foreground" />
-        </Link>
-      </div>
-
-      {decided && (
-        <Tabs
-          value={tab}
-          onValueChange={(v) => setTab(v as Tab)}
-        >
-          <TabsList className="no-scrollbar flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/75 p-1 sm:w-fit">
-            <TabsTrigger value="playground" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabPlayground')}
-            </TabsTrigger>
-            <TabsTrigger value="setup" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabSetup')}
-            </TabsTrigger>
+      ) : (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+          <TabsList>
+            <TabsTrigger value="playground">{t('tabPlayground')}</TabsTrigger>
+            <TabsTrigger value="setup">{t('tabSetup')}</TabsTrigger>
             {canViewUsage && (
-              <TabsTrigger value="usage" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-                {t('tabUsage')}
-              </TabsTrigger>
+              <TabsTrigger value="usage">{t('tabUsage')}</TabsTrigger>
             )}
           </TabsList>
 

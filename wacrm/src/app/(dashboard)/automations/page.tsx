@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
+  AlertCircle,
   Zap,
   Plus,
   MoreVertical,
@@ -15,7 +16,7 @@ import {
   Clock,
   Users,
   PhoneCall,
-  Loader2,
+  RefreshCw,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -24,6 +25,11 @@ import { useTranslations } from "next-intl"
 import type { Automation } from "@/types"
 import { Button } from "@/components/ui/button"
 import { GatedButton } from "@/components/ui/gated-button"
+import { PageHeader } from "@/components/ui/page-header"
+import { EmptyState } from "@/components/ui/empty-state"
+import { PageSkeleton } from "@/components/ui/skeleton"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import {
   DropdownMenu,
@@ -32,14 +38,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templates"
 import { triggerMeta, formatRelative, isKnownTrigger } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
@@ -76,6 +74,7 @@ export default function AutomationsPage() {
         .order("created_at", { ascending: false })
       if (fetchErr) throw fetchErr
       setAutomations((data ?? []) as Automation[])
+      setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load automations")
     }
@@ -86,7 +85,6 @@ export default function AutomationsPage() {
   }, [])
 
   async function toggleActive(a: Automation, next: boolean) {
-    // Optimistic flip so the switch feels instant.
     setAutomations((prev) =>
       prev?.map((x) => (x.id === a.id ? { ...x, is_active: next } : x)) ?? prev,
     )
@@ -96,7 +94,6 @@ export default function AutomationsPage() {
       body: JSON.stringify({ is_active: next }),
     })
     if (!res.ok) {
-      // Roll back on error.
       setAutomations((prev) =>
         prev?.map((x) => (x.id === a.id ? { ...x, is_active: !next } : x)) ?? prev,
       )
@@ -133,69 +130,72 @@ export default function AutomationsPage() {
     load()
   }
 
-  async function startFromTemplate(slug: TemplateSlug) {
+  function startFromTemplate(slug: TemplateSlug) {
     router.push(`/automations/new?template=${slug}`)
   }
 
   if (error) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-red-400">{error}</p>
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          {t("retry")}
-        </Button>
+      <div className="space-y-5">
+        <PageHeader title={t("title")} description={t("subtitle")} />
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>{error}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-3.5" />
+            {t("retry")}
+          </Button>
+        </Alert>
       </div>
     )
   }
 
   if (automations === null) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    )
+    return <PageSkeleton cards={4} />
   }
 
   const showTemplates = automations.length < 3
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("subtitle")}
-          </p>
-        </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason="create automations"
-          onClick={() => router.push("/automations/new")}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t("create")}
-        </GatedButton>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <GatedButton
+            canAct={canCreate}
+            gateReason="create automations"
+            onClick={() => router.push("/automations/new")}
+          >
+            <Plus className="size-4" />
+            {t("create")}
+          </GatedButton>
+        }
+      />
 
       {showTemplates && (
         <section>
-          <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t("templatesTitle")}</h2>
+          <h2 className="mb-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+            {t("templatesTitle")}
+          </h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             {TEMPLATE_ORDER.map((slug) => {
-              const t = AUTOMATION_TEMPLATES[slug]
+              const tmpl = AUTOMATION_TEMPLATES[slug]
               const Icon = TEMPLATE_ICON[slug]
               return (
                 <button
                   key={slug}
+                  type="button"
                   onClick={() => startFromTemplate(slug)}
-                  className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-card/80"
+                  className="surface-card group flex cursor-pointer flex-col items-start rounded-xl border border-border/90 bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-card-2"
                 >
-                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary/15">
-                    <Icon className="h-5 w-5" />
+                  <div className="mb-3 flex size-8.5 items-center justify-center rounded-lg border border-primary/20 bg-primary-soft text-primary">
+                    <Icon className="size-4" />
                   </div>
-                  <div className="text-sm font-semibold text-foreground">{t.name}</div>
-                  <p className="mt-1 text-xs text-muted-foreground">{t.description}</p>
+                  <div className="text-[13.5px] font-semibold text-foreground">{tmpl.name}</div>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{tmpl.description}</p>
                 </button>
               )
             })}
@@ -204,17 +204,13 @@ export default function AutomationsPage() {
       )}
 
       {automations.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <Zap className="h-6 w-6 text-primary" />
-          </div>
-          <p className="mt-3 text-sm font-medium text-foreground">{t("emptyTitle")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("emptyDesc")}
-          </p>
-        </div>
+        <EmptyState
+          icon={Zap}
+          title={t("emptyTitle")}
+          description={t("emptyDesc")}
+        />
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {automations.map((a) => (
             <AutomationCard
               key={a.id}
@@ -230,33 +226,16 @@ export default function AutomationsPage() {
         </ul>
       )}
 
-      <Dialog open={!!pendingDelete} onOpenChange={(v) => !v && setPendingDelete(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("deleteTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("deleteDesc", { name: pendingDelete?.name ?? "" })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="ghost"
-              onClick={() => setPendingDelete(null)}
-              disabled={deleting}
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={confirmDelete}
-              disabled={deleting}
-            >
-              {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              {t("delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onOpenChange={(v) => !v && setPendingDelete(null)}
+        title={t("deleteTitle")}
+        description={t("deleteDesc", { name: pendingDelete?.name ?? "" })}
+        confirmLabel={t("delete")}
+        cancelLabel={t("cancel")}
+        loading={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   )
 }
@@ -285,29 +264,29 @@ function AutomationCard({
     ? tTriggers(`${automation.trigger_type}.label`)
     : automation.trigger_type
   return (
-    <li className="rounded-xl border border-border bg-card transition-colors hover:border-border">
-      <div className="flex items-center gap-4 p-4">
+    <li className="surface-card rounded-xl border border-border/90 bg-card transition-colors hover:border-border">
+      <div className="flex items-center gap-3.5 p-4">
         <div
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary-soft text-primary"
           aria-hidden
         >
-          <Zap className="h-5 w-5 text-primary" />
+          <Zap className="size-4" />
         </div>
 
         <button
           type="button"
           onClick={onEdit}
-          className="min-w-0 flex-1 text-left"
+          className="min-w-0 flex-1 cursor-pointer text-left"
         >
           <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
+            <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-foreground">
               {automation.name}
             </span>
             {automation.is_active && (
-              <span className="relative flex h-2 w-2" aria-label={t("activeIndicator")}>
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-              </span>
+              <span
+                aria-label={t("activeIndicator")}
+                className="size-2 shrink-0 rounded-full bg-success"
+              />
             )}
           </div>
           {automation.description && (
@@ -316,7 +295,7 @@ function AutomationCard({
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span
               className={cn(
-                "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                "inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium",
                 meta.pillClass,
               )}
             >
@@ -332,7 +311,7 @@ function AutomationCard({
           </div>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <Switch
             checked={automation.is_active}
             onCheckedChange={(v) => onToggle(!!v)}
@@ -342,26 +321,26 @@ function AutomationCard({
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={t("openMenu")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted"
             >
-              <MoreVertical className="h-4 w-4" />
+              <MoreVertical className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={onEdit}>
-                <Pencil className="h-4 w-4" />
+                <Pencil className="size-4" />
                 {t("edit")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onDuplicate}>
-                <Copy className="h-4 w-4" />
+                <Copy className="size-4" />
                 {t("duplicate")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onLogs}>
-                <FileText className="h-4 w-4" />
+                <FileText className="size-4" />
                 {t("viewLogs")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="size-4" />
                 {t("delete")}
               </DropdownMenuItem>
             </DropdownMenuContent>

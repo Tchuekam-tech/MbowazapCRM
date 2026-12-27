@@ -77,8 +77,24 @@ function readInitialMode(): Mode {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeId>(readInitialTheme);
-  const [mode, setModeState] = useState<Mode>(readInitialMode);
+  // Initialize with SSR defaults so server HTML and initial client hydration
+  // always match 100% (preventing hydration errors and root regeneration).
+  // The beforeInteractive boot script in layout.tsx has already painted
+  // data-theme / data-mode onto <html>, so CSS is already accurate before
+  // React mounts; we sync React state in useEffect immediately on mount.
+  const [theme, setThemeState] = useState<ThemeId>(DEFAULT_THEME);
+  const [mode, setModeState] = useState<Mode>(DEFAULT_MODE);
+
+  useEffect(() => {
+    const initialTheme = readInitialTheme();
+    const initialMode = readInitialMode();
+    if (initialTheme !== DEFAULT_THEME) {
+      setThemeState(initialTheme);
+    }
+    if (initialMode !== DEFAULT_MODE) {
+      setModeState(initialMode);
+    }
+  }, []);
 
   const setTheme = useCallback((next: ThemeId) => {
     setThemeState(next);
@@ -106,8 +122,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleMode = useCallback(() => {
-    setMode(mode === "dark" ? "light" : "dark");
-  }, [mode, setMode]);
+    setModeState((prev) => {
+      const next: Mode = prev === "dark" ? "light" : "dark";
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.mode = next;
+      }
+      try {
+        localStorage.setItem(MODE_STORAGE_KEY, next);
+      } catch {
+        // Same private-browsing edge case as above.
+      }
+      return next;
+    });
+  }, []);
 
   // Sync from other tabs — change theme or mode in tab A, tab B
   // catches up without a refresh.

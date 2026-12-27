@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { SparkPulseSvg } from "@/components/icons/app-svg";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
@@ -167,8 +168,8 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
   if (!contact) {
     return (
-      <div className="flex h-full w-70 items-center justify-center border-l border-border bg-card">
-        <p className="text-sm text-muted-foreground">{tThread("selectConversation")}</p>
+      <div className="flex h-full w-full items-center justify-center border-l border-border/80 bg-card lg:w-[292px]">
+        <p className="text-[13px] text-muted-foreground">{tThread("selectConversation")}</p>
       </div>
     );
   }
@@ -177,7 +178,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
-    <div className="flex h-full w-70 flex-col border-l border-border bg-card">
+    <div className="flex h-full w-full flex-col bg-card lg:w-[292px] lg:border-l lg:border-border/80">
       <ScrollArea className="flex-1">
         <div className="p-4">
           {/* Contact Info */}
@@ -380,33 +381,33 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
             </div>
             <div className="mt-2">
               <div className="flex gap-2">
-                <textarea
+                <Textarea
                   value={newNote}
                   onChange={(e) => setNewNote(e.target.value)}
                   placeholder={tSidebar("addNotePlaceholder")}
                   rows={2}
-                  className="flex-1 resize-none rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground placeholder-muted-foreground outline-none focus:border-primary/50"
+                  className="min-h-14 flex-1 resize-none text-xs"
                 />
                 <Button
-                  size="sm"
-                  className="h-auto bg-primary px-2 hover:bg-primary/90"
+                  size="icon-sm"
+                  className="h-auto self-stretch px-2.5"
                   onClick={handleAddNote}
                   disabled={!newNote.trim() || addingNote}
                 >
-                  <Plus className="h-3 w-3" />
+                  <Plus className="size-3.5" />
                 </Button>
               </div>
 
-              <div className="mt-2 space-y-2">
+              <div className="mt-2.5 space-y-2">
                 {notes.map((note) => (
                   <div
                     key={note.id}
-                    className="rounded-lg bg-muted px-3 py-2"
+                    className="rounded-lg border border-border/80 bg-muted/35 px-3 py-2"
                   >
-                    <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/90">
                       {note.note_text}
                     </p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">
+                    <p className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
                       {format(new Date(note.created_at), "MMM d, yyyy HH:mm")}
                     </p>
                   </div>

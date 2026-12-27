@@ -13,9 +13,15 @@ import { useRealtime } from "@/hooks/use-realtime";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
-import { WifiOff, X } from "lucide-react";
+import { WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMobileChrome } from "@/components/layout/mobile-chrome-context";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -603,12 +609,11 @@ function InboxPageInner() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* WhatsApp connection banner — in the flex column, not absolute,
-          so it pushes the panels down instead of overlapping them. */}
+      {/* WhatsApp connection banner */}
       {whatsappConnected === false && (
-        <div className="flex shrink-0 items-center justify-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2">
-          <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-          <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+        <div className="flex shrink-0 items-center justify-center gap-2 border-b border-warning/25 bg-warning-soft px-4 py-2">
+          <WifiOff className="size-3.5 text-warning" />
+          <p className="text-xs font-medium text-warning">
             {t("whatsappNotConnected")}
           </p>
         </div>
@@ -678,34 +683,20 @@ function InboxPageInner() {
         )}
       </div>
 
-      {/* Mobile slide-over Contact & Lead Score Drawer */}
-      {mobileContactDrawerOpen && activeContact && (
-        <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
-          <button
-            type="button"
-            aria-label="Close contact details"
-            onClick={() => setMobileContactDrawerOpen(false)}
-            className="absolute inset-0 bg-background/70 backdrop-blur-sm"
-          />
-          <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-card shadow-2xl sm:w-auto">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <span className="text-sm font-semibold text-foreground">
-                Contact & Lead Intelligence
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileContactDrawerOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              <ContactSidebar contact={activeContact} />
-            </div>
+      {/* Mobile slide-over Contact & Lead Score Sheet (accessible focus trap + Esc) */}
+      <Sheet
+        open={mobileContactDrawerOpen && !!activeContact}
+        onOpenChange={setMobileContactDrawerOpen}
+      >
+        <SheetContent side="right" className="gap-0 p-0 lg:hidden">
+          <SheetHeader>
+            <SheetTitle>Contact Details</SheetTitle>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <ContactSidebar contact={activeContact} />
           </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

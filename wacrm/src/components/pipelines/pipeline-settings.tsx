@@ -38,16 +38,14 @@ import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
 const STAGE_COLORS = [
-  "#3b82f6",
-  "#6366f1",
-  "#8b5cf6",
-  "#ec4899",
-  "#f43f5e",
-  "#f97316",
-  "#eab308",
-  "#22c55e",
-  "#14b8a6",
-  "#06b6d4",
+  "#2563eb",
+  "#0284c7",
+  "#0f766e",
+  "#16a34a",
+  "#ca8a04",
+  "#ea580c",
+  "#dc2626",
+  "#475569",
 ];
 
 interface PipelineSettingsProps {
@@ -215,9 +213,9 @@ export function PipelineSettings({
         {showDeleteConfirm ? (
           <div className="py-4">
             <div className="flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-red-400" />
+              <AlertTriangle className="h-5 w-5 shrink-0 text-rose-700 dark:text-rose-400" />
               <div>
-                <p className="text-sm font-medium text-red-400">
+                <p className="text-sm font-medium text-rose-700 dark:text-rose-400">
                   {t("deletePipeline")}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">

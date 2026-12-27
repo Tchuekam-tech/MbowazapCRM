@@ -16,6 +16,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import type {
   JarvisAutonomyMode,
@@ -225,16 +227,17 @@ export function JarvisAutonomyTab({
                 When ON, {cfg.agent_name} automatically scans your entire ecosystem every {cfg.cycle_interval_minutes} minutes via the always-on server ticker.
               </p>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
+            <div className="inline-flex items-center gap-2.5 text-xs font-semibold">
+              <Switch
                 checked={cfg.is_enabled}
-                onChange={(e) => setField('is_enabled', e.target.checked)}
+                onCheckedChange={(checked) => setField('is_enabled', Boolean(checked))}
                 disabled={!canEdit}
-                className="h-4 w-4 accent-primary"
+                aria-label="Enable 24/7 Autonomous Brain Loop"
               />
-              {cfg.is_enabled ? 'ONLINE 24/7' : 'PAUSED'}
-            </label>
+              <span className={cfg.is_enabled ? 'text-success' : 'text-muted-foreground'}>
+                {cfg.is_enabled ? 'Online 24/7' : 'Paused'}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -289,8 +292,8 @@ export function JarvisAutonomyTab({
       {/* Human Typing Simulation Studio */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Keyboard className="h-4 w-4 text-emerald-400" />
+          <CardTitle className="flex items-center gap-2 text-[15px]">
+            <Keyboard className="size-4 text-success" />
             Human-Like Typing Simulation (WhatsApp Presence)
           </CardTitle>
           <CardDescription>
@@ -298,7 +301,7 @@ export function JarvisAutonomyTab({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-4 py-3">
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-muted/25 px-4 py-3">
             <div>
               <p className="text-sm font-medium text-foreground">
                 Simulate Realistic Typing Before Sending Messages
@@ -307,30 +310,28 @@ export function JarvisAutonomyTab({
                 Sends live <code>composing</code> presence with heartbeat refreshes, waits a natural human duration, then sends <code>paused</code> right as the message lands.
               </p>
             </div>
-            <input
-              type="checkbox"
+            <Switch
               checked={cfg.typing_simulation_enabled}
-              onChange={(e) => setField('typing_simulation_enabled', e.target.checked)}
+              onCheckedChange={(checked) => setField('typing_simulation_enabled', Boolean(checked))}
               disabled={!canEdit}
-              className="h-4 w-4 accent-primary"
+              aria-label="Simulate realistic typing before sending messages"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label>Typing Speed Profile</Label>
-              <select
+              <NativeSelect
                 value={cfg.typing_speed_profile}
                 onChange={(e) =>
                   setField('typing_speed_profile', e.target.value as JarvisTypingSpeedProfile)
                 }
                 disabled={!canEdit || !cfg.typing_simulation_enabled}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
               >
                 <option value="fast">{SPEED_RATES.fast.label}</option>
                 <option value="natural">{SPEED_RATES.natural.label}</option>
                 <option value="thoughtful">{SPEED_RATES.thoughtful.label}</option>
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-1">
               <Label>Minimum Typing Duration (ms)</Label>
@@ -364,7 +365,7 @@ export function JarvisAutonomyTab({
               <span className="text-xs font-semibold text-foreground">
                 Live Typing Cadence Simulator
               </span>
-              <span className="text-xs text-emerald-400">
+              <span className="text-xs text-success tabular-nums">
                 Estimated typing time: <strong>{(estimatedTypingMs / 1000).toFixed(1)}s</strong> (
                 {sampleMsg.trim().length} chars)
               </span>
@@ -379,18 +380,14 @@ export function JarvisAutonomyTab({
                 placeholder="Type a sample WhatsApp reply to preview its typing duration…"
               />
               <Button variant="outline" size="sm" onClick={handlePreviewTyping}>
-                <Play className="mr-1.5 h-3.5 w-3.5" />
+                <Play className="mr-1.5 size-3.5" />
                 Preview
               </Button>
             </div>
             {simPreviewActive && (
-              <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-400">
-                <span>{cfg.agent_name} is typing</span>
-                <span className="inline-flex gap-1">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400 [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400 [animation-delay:300ms]" />
-                </span>
+              <div className="inline-flex items-center gap-2 rounded-xl rounded-bl-sm border border-success/30 bg-success-soft px-3.5 py-2 text-xs font-medium text-success">
+                <Loader2 className="size-3 animate-spin" />
+                <span>{cfg.agent_name} is typing…</span>
               </div>
             )}
             {simDelivered && !simPreviewActive && (
@@ -414,30 +411,30 @@ export function JarvisAutonomyTab({
           </CardHeader>
           <CardContent className="space-y-2.5">
             {capabilities.map((cap) => (
-              <label
+              <div
                 key={cap.key}
-                className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-border px-3 py-2.5"
+                className="flex items-start justify-between gap-3 rounded-lg border border-border/80 px-3.5 py-2.5"
               >
                 <div>
-                  <p className="text-sm font-medium text-foreground">{cap.label}</p>
+                  <p className="text-[13.5px] font-medium text-foreground">{cap.label}</p>
                   <p className="text-xs text-muted-foreground">{cap.desc}</p>
                 </div>
-                <input
-                  type="checkbox"
+                <Switch
                   checked={Boolean(cfg[cap.key])}
-                  onChange={(e) => setField(cap.key, e.target.checked as never)}
+                  onCheckedChange={(checked) => setField(cap.key, Boolean(checked) as never)}
                   disabled={!canEdit}
-                  className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                  aria-label={cap.label}
+                  className="mt-0.5 shrink-0"
                 />
-              </label>
+              </div>
             ))}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <CardTitle className="flex items-center gap-2 text-[15px]">
+              <ShieldCheck className="size-4 text-success" />
               24/7 Safety Guardrails & Quiet Hours
             </CardTitle>
             <CardDescription>Hard caps that keep automation respectful and brand-safe</CardDescription>

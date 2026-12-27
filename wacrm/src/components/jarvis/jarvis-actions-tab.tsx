@@ -108,7 +108,7 @@ export function JarvisActionsTab({ data, onRefresh }: JarvisActionsTabProps) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Clock className="h-4 w-4 text-amber-400" />
+            <Clock className="h-4 w-4 text-amber-700 dark:text-amber-400" />
             Pending Approvals ({data.pendingActions.length})
           </CardTitle>
           <CardDescription>
@@ -214,7 +214,7 @@ export function JarvisActionsTab({ data, onRefresh }: JarvisActionsTabProps) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               Autonomous Execution Audit Log
             </CardTitle>
             <CardDescription>Recent completed, dismissed, and failed actions</CardDescription>
@@ -233,9 +233,9 @@ export function JarvisActionsTab({ data, onRefresh }: JarvisActionsTabProps) {
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                         act.status === 'executed'
-                          ? 'bg-emerald-500/15 text-emerald-400'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                           : act.status === 'failed'
-                            ? 'bg-rose-500/15 text-rose-400'
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
                             : 'bg-muted text-muted-foreground'
                       }`}
                     >
@@ -249,7 +249,7 @@ export function JarvisActionsTab({ data, onRefresh }: JarvisActionsTabProps) {
                     </p>
                   )}
                   {act.error_message && (
-                    <p className="mt-1 text-[11px] text-rose-400">{act.error_message}</p>
+                    <p className="mt-1 text-[11px] text-rose-700 dark:text-rose-400">{act.error_message}</p>
                   )}
                 </div>
               ))

@@ -1,6 +1,7 @@
 "use client"
 
 import { GitBranch } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import type { PipelineDonutData } from '@/lib/dashboard/types'
 import { formatCurrencyShort } from '@/lib/currency'
 import { EmptyState } from './empty-state'
@@ -9,18 +10,17 @@ import { Skeleton } from './skeleton'
 interface PipelineDonutProps {
   data: PipelineDonutData | null
   loading: boolean
-  /** Account default currency for the totals. */
   currency: string
 }
-
-import { useTranslations } from 'next-intl'
 
 export function PipelineDonut({ data, loading, currency }: PipelineDonutProps) {
   const t = useTranslations('Dashboard.pipelineDonut')
   return (
-    <section className="apple-card flex h-full flex-col rounded-2xl border border-border/80 bg-card">
-      <header className="border-b border-border px-5 py-4">
-        <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
+    <section className="surface-card flex h-full flex-col rounded-xl border border-border/90 bg-card">
+      <header className="border-b border-border/80 px-5 py-4">
+        <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+          {t('title')}
+        </h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {t('description')}
         </p>
@@ -42,15 +42,15 @@ export function PipelineDonut({ data, loading, currency }: PipelineDonutProps) {
               {data.stages.map((s) => (
                 <li key={s.id} className="flex items-center gap-3 text-xs">
                   <span
-                    className="h-2.5 w-2.5 flex-shrink-0 rounded-full"
+                    className="size-2 shrink-0 rounded-full"
                     style={{ background: s.color }}
                     aria-hidden
                   />
-                  <span className="flex-1 truncate text-muted-foreground">{s.name}</span>
+                  <span className="flex-1 truncate font-medium text-foreground/85">{s.name}</span>
                   <span className="text-muted-foreground tabular-nums">
                     {t('dealCount', { count: s.dealCount })}
                   </span>
-                  <span className="w-20 text-right text-muted-foreground tabular-nums">
+                  <span className="w-20 text-right font-medium text-foreground tabular-nums">
                     {formatCurrencyShort(s.totalValue, currency)}
                   </span>
                 </li>
@@ -63,23 +63,14 @@ export function PipelineDonut({ data, loading, currency }: PipelineDonutProps) {
   )
 }
 
-// ------------------------------------------------------------
-// SVG ring. 200×200 viewBox, 12px ring width. We draw one <path>
-// per stage using an SVG arc from startAngle → endAngle. Gaps
-// between segments are implied by a thin slate-900 stroke between
-// them for a cleaner look.
-// ------------------------------------------------------------
 function Donut({ data, currency }: { data: PipelineDonutData; currency: string }) {
   const t = useTranslations('Dashboard.pipelineDonut')
   const size = 200
   const r = 80
-  const ringWidth = 14
+  const ringWidth = 12
   const cx = size / 2
   const cy = size / 2
 
-  // Small slices would render as slivers that disappear into stroke
-  // rounding. We give each stage a floor share purely for rendering,
-  // but keep the labels/legend honest with the actual totals.
   const totalRaw = data.totalValue || 1
   const minFrac = 0.02
   const rawShares = data.stages.map((s) => s.totalValue / totalRaw)
@@ -87,9 +78,6 @@ function Donut({ data, currency }: { data: PipelineDonutData; currency: string }
   const floorSum = floored.reduce((a, b) => a + b, 0)
   const shares = floored.map((x) => x / floorSum)
 
-  // Build a cumulative-offset array, then map stages → arc paths. Using
-  // a pre-computed offsets array avoids the Next 16 React Compiler's
-  // "Cannot reassign variable after render completes" rule.
   const offsets: number[] = [0]
   for (let i = 0; i < shares.length; i++) offsets.push(offsets[i] + shares[i])
   const segments = data.stages.map((s, i) => {
@@ -100,8 +88,7 @@ function Donut({ data, currency }: { data: PipelineDonutData; currency: string }
 
   return (
     <div className="flex items-center justify-center">
-      <svg viewBox={`0 0 ${size} ${size}`} className="h-48 w-48" role="img" aria-label={t('ariaLabel')}>
-        {/* background ring */}
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-44 w-44" role="img" aria-label={t('ariaLabel')}>
         <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--muted)" strokeWidth={ringWidth} />
         {data.stages.length === 1 ? (
           <circle
@@ -124,7 +111,6 @@ function Donut({ data, currency }: { data: PipelineDonutData; currency: string }
             />
           ))
         )}
-        {/* center label */}
         <text
           x={cx}
           y={cy - 6}

@@ -14,9 +14,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { MboWazapMark } from "@/components/icons/app-svg";
-import { ModeToggle } from "@/components/layout/mode-toggle";
-import { CheckCircle, ArrowLeft } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 
 export default function ForgotPasswordPage() {
   const t = useTranslations("ForgotPasswordPage");
@@ -47,19 +47,16 @@ export default function ForgotPasswordPage() {
 
   if (success) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
-        <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
-          <ModeToggle />
-        </div>
-        <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
-          <CardHeader className="items-center text-center">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-              <CheckCircle className="h-6 w-6" />
+      <AuthShell>
+        <Card className="surface-elevated border-border/90 bg-card py-6">
+          <CardHeader className="items-center justify-items-center px-6 text-center">
+            <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-xl bg-success-soft text-success">
+              <CheckCircle2 className="size-5" />
             </div>
-            <CardTitle className="text-xl font-semibold tracking-tight text-foreground">
+            <CardTitle className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
               {t("checkEmailTitle")}
             </CardTitle>
-            <CardDescription className="text-sm text-muted-foreground">
+            <CardDescription className="text-[13px] text-muted-foreground">
               {t.rich("checkEmailDesc", {
                 email,
                 strong: (chunks) => (
@@ -68,7 +65,7 @@ export default function ForgotPasswordPage() {
               })}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-6">
             <Link href="/login">
               <Button variant="outline" size="lg" className="w-full">
                 {t("backToSignIn")}
@@ -76,35 +73,49 @@ export default function ForgotPasswordPage() {
             </Link>
           </CardContent>
         </Card>
-      </div>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
-        <ModeToggle />
-      </div>
-      <Card className="apple-elevated w-full max-w-[420px] border-border/80 bg-card px-2 py-6">
-        <CardHeader className="items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-foreground text-background shadow-xs">
-            <MboWazapMark className="h-6 w-6" />
+    <AuthShell
+      footer={
+        <Link
+          href="/login"
+          className="flex items-center justify-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" />
+          {t("backToSignIn")}
+        </Link>
+      }
+    >
+      <Card className="surface-elevated border-border/90 bg-card py-6">
+        <CardHeader className="items-center justify-items-center px-6 text-center">
+          <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-xl bg-foreground text-background">
+            <MboWazapMark className="size-5" />
           </div>
-          <CardTitle className="text-xl font-semibold tracking-tight text-foreground">{t("title")}</CardTitle>
-          <CardDescription className="text-sm text-muted-foreground">
+          <CardTitle className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
+            {t("title")}
+          </CardTitle>
+          <CardDescription className="text-[13px] text-muted-foreground">
             {t("desc")}
           </CardDescription>
         </CardHeader>
-        <CardContent>
+
+        <CardContent className="px-6">
           <form onSubmit={handleReset} className="flex flex-col gap-4">
             {error && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-400">
-                {error}
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3.5 py-2.5 text-[13px] leading-snug text-destructive"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{error}</span>
               </div>
             )}
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email" className="text-xs font-medium text-muted-foreground">
+              <Label htmlFor="email" className="text-xs font-medium text-foreground/85">
                 {t("emailLabel")}
               </Label>
               <Input
@@ -114,24 +125,18 @@ export default function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="h-10"
               />
             </div>
 
-            <Button type="submit" disabled={loading} size="lg" className="mt-2 w-full">
+            <Button type="submit" disabled={loading} size="lg" className="mt-1 w-full">
+              {loading && <Loader2 className="size-4 animate-spin" />}
               {loading ? t("sending") : t("sendLink")}
             </Button>
           </form>
-
-          <Link
-            href="/login"
-            className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t("backToSignIn")}
-          </Link>
         </CardContent>
       </Card>
-    </div>
+    </AuthShell>
   );
 }

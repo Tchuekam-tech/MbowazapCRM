@@ -564,10 +564,10 @@ export function MboWazapConfig() {
 
       {/* Bridge Configuration Notice */}
       {!isConfigured && (
-        <Alert variant="destructive" className="border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200">
-          <AlertCircle className="size-5 text-amber-600 dark:text-amber-400" />
+        <Alert variant="warning">
+          <AlertCircle className="size-4 text-warning" />
           <AlertTitle className="font-semibold">MboWazap Bridge is not configured</AlertTitle>
-          <AlertDescription className="mt-2 space-y-2 text-sm leading-relaxed">
+          <AlertDescription className="mt-2 space-y-2 text-[13px] leading-relaxed text-foreground/85">
             {statusData?.configIssues && statusData.configIssues.length > 0 && (
               <ul className="list-disc pl-5 space-y-1 text-xs">
                 {statusData.configIssues.map((issue) => (
@@ -623,8 +623,8 @@ export function MboWazapConfig() {
                     )}
                     <span className="flex items-center gap-1.5">
                       <span
-                        className={`size-2 rounded-full inline-block animate-pulse ${
-                          isReconnecting ? 'bg-amber-500' : 'bg-emerald-500'
+                        className={`inline-block size-2 rounded-full ${
+                          isReconnecting ? 'bg-warning' : 'bg-success'
                         }`}
                       />
                       {isReconnecting ? 'Status: Reconnecting…' : 'Status: Online'}
@@ -755,8 +755,8 @@ export function MboWazapConfig() {
                 <CardTitle className="text-xl">
                   {isLinking ? 'Finalizing link...' : 'Connecting...'}
                 </CardTitle>
-                <CardDescription className="flex items-center gap-2 mt-1">
-                  <span className="size-2 rounded-full bg-amber-500 inline-block animate-ping" />
+                <CardDescription className="mt-1 flex items-center gap-2">
+                  <span className="inline-block size-2 rounded-full bg-warning" />
                   <span>
                     {isLinking
                       ? 'WhatsApp accepted the link — completing handshake...'
@@ -790,8 +790,8 @@ export function MboWazapConfig() {
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 shadow-inner">
-                    <span className="font-mono text-3xl font-extrabold tracking-widest text-primary">
+                  <div className="flex items-center justify-center gap-3 rounded-xl border border-primary/20 bg-primary-soft p-4">
+                    <span className="font-mono text-3xl font-semibold tracking-widest tabular-nums text-primary">
                       {activePairing.code}
                     </span>
                     <Button

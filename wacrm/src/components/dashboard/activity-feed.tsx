@@ -3,11 +3,11 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Inbox } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import type { ActivityItem, ActivityKind } from '@/lib/dashboard/types'
 import { cn } from '@/lib/utils'
 import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
-import { useTranslations } from 'next-intl'
 
 interface ActivityFeedProps {
   items: ActivityItem[] | null
@@ -19,9 +19,9 @@ type PageSize = (typeof PAGE_SIZES)[number]
 
 const KIND_DOT: Record<ActivityKind, string> = {
   message: 'bg-primary',
-  contact: 'bg-emerald-500',
-  deal: 'bg-sky-500',
-  broadcast: 'bg-amber-500',
+  contact: 'bg-emerald-600 dark:bg-emerald-400',
+  deal: 'bg-sky-600 dark:bg-sky-400',
+  broadcast: 'bg-amber-600 dark:bg-amber-400',
   automation: 'bg-muted-foreground',
 }
 
@@ -46,20 +46,22 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
   ]
 
   return (
-    <section className="apple-card flex h-full flex-col rounded-2xl border border-border/80 bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5 sm:py-4">
-        <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-xl border border-border/60 bg-muted/75 p-0.5">
+    <section className="surface-card flex h-full flex-col rounded-xl border border-border/90 bg-card">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-4 py-3.5 sm:px-5 sm:py-4">
+        <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+          {t('title')}
+        </h2>
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center rounded-lg border border-border/80 bg-muted/65 p-0.5">
             {filterPills.map((fp) => (
               <button
                 key={fp.id}
                 type="button"
                 onClick={() => setKindFilter(fp.id)}
                 className={cn(
-                  'tap-press rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all',
+                  'cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
                   kindFilter === fp.id
-                    ? 'bg-card text-foreground shadow-xs'
+                    ? 'bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -79,7 +81,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
       {loading || !items ? (
         <div className="space-y-2 p-5">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-full rounded-xl" />
+            <Skeleton key={i} className="h-9 w-full rounded-lg" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -99,12 +101,12 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                 <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
                   <span
                     aria-hidden
-                    className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)}
+                    className={cn('size-2 shrink-0 rounded-full', dotClass)}
                   />
                   <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
                     {it.text}
                   </span>
-                  <span className="flex-shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {relativeTime(it.at, t)}
                   </span>
                 </div>
@@ -122,7 +124,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
               )
             })}
           </ul>
-          <footer className="flex items-center justify-between border-t border-border px-5 py-3 text-xs">
+          <footer className="flex items-center justify-between border-t border-border/80 px-5 py-3 text-xs">
             <span className="text-muted-foreground tabular-nums">
               {t('showingOf', { visible: visible.length, totalLoaded, plus: totalLoaded === 50 ? '+' : '' })}
             </span>
@@ -137,7 +139,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                     onClick={() => setPageSize(size)}
                     disabled={disabled}
                     className={cn(
-                      'rounded-lg px-2 py-1 font-medium tabular-nums transition-colors',
+                      'cursor-pointer rounded-md px-2 py-1 font-medium tabular-nums transition-colors',
                       pageSize === size
                         ? 'bg-secondary text-secondary-foreground'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',

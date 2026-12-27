@@ -465,7 +465,7 @@ export function JarvisKnowledgeHubTab({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Globe className="h-4 w-4 text-sky-400" />
+              <Globe className="h-4 w-4 text-sky-700 dark:text-sky-400" />
               Connect Website Links & Help Centers
             </CardTitle>
             <CardDescription>
@@ -533,7 +533,7 @@ export function JarvisKnowledgeHubTab({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Upload className="h-4 w-4 text-emerald-400" />
+              <Upload className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               Upload Business Docs & Catalogs
             </CardTitle>
             <CardDescription>
@@ -646,7 +646,7 @@ export function JarvisKnowledgeHubTab({
                         {doc.source_type.replace('_', ' ')}
                       </span>
                       {doc.sync_status === 'error' && (
-                        <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-400">
+                        <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-400">
                           sync error
                         </span>
                       )}

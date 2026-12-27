@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { useTranslations } from "next-intl";
-import { Crown, Shield, UserCog, UsersRound } from "lucide-react";
+import { ChevronsUpDown, Crown, Shield, UserCog, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
@@ -48,12 +48,12 @@ const ROLE_CHIP: Record<
     icon: Crown,
     labelKey: "roleOwner",
     className:
-      "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   },
   admin: {
     icon: Shield,
     labelKey: "roleAdmin",
-    className: "border-primary/35 bg-primary-soft text-primary",
+    className: "border-primary/25 bg-primary-soft text-primary",
   },
   agent: {
     icon: UserCog,
@@ -122,6 +122,15 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
+  const [isDesktop, setIsDesktop] = useState(true);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const showAccountStrip =
     !profileLoading &&
@@ -156,7 +165,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         aria-label={t("closeMenu")}
         onClick={onClose}
         className={cn(
-          "fixed inset-0 z-30 bg-background/60 backdrop-blur-sm transition-opacity lg:hidden",
+          "fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 dark:bg-black/65 lg:hidden",
           open
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0",
@@ -164,21 +173,26 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       />
 
       <aside
+        aria-hidden={!isDesktop && !open ? true : undefined}
+        inert={!isDesktop && !open ? true : undefined}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-68 flex-col border-r border-sidebar-border bg-sidebar/95 backdrop-blur-xl",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-[264px] flex-col border-r border-sidebar-border bg-sidebar",
           "transition-transform duration-200 ease-out will-change-transform",
           open ? "translate-x-0" : "-translate-x-full",
-          "lg:static lg:z-0 lg:w-60 lg:translate-x-0 lg:transition-none",
+          "lg:static lg:z-0 lg:w-[232px] lg:translate-x-0 lg:transition-none",
         )}
         aria-label={t("primaryNav")}
       >
         {/* Brand header */}
-        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-4">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-foreground text-background shadow-xs">
-              <MboWazapMark className="h-4.5 w-4.5" />
+        <div className="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border/80 px-3.5">
+          <Link
+            href="/dashboard"
+            className="flex min-w-0 items-center gap-2.5 rounded-lg px-1 py-1 transition-opacity hover:opacity-85"
+          >
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
+              <MboWazapMark className="size-4" />
             </div>
-            <span className="text-[15px] font-semibold tracking-tight text-sidebar-foreground">
+            <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-sidebar-foreground">
               {t("title")}
             </span>
           </Link>
@@ -186,17 +200,17 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             type="button"
             onClick={onClose}
             aria-label={t("closeMenu")}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground lg:hidden"
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground lg:hidden"
           >
-            <CloseSvg className="h-4.5 w-4.5" />
+            <CloseSvg className="size-4" />
           </button>
         </div>
 
         {/* Categorized primary navigation */}
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3.5">
           {NAV_GROUPS.map((group) => (
             <div key={group.groupKey}>
-              <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground/80 uppercase">
+              <p className="mb-1 px-2.5 text-[10.5px] font-semibold tracking-[0.07em] text-muted-foreground/75 uppercase">
                 {t(group.groupKey)}
               </p>
               <ul className="flex flex-col gap-0.5">
@@ -216,20 +230,33 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                         href={item.href}
                         aria-current={isActive ? "page" : undefined}
                         className={cn(
-                          "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-colors lg:py-2",
+                          "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors duration-150 lg:py-[7px]",
                           isActive
-                            ? "bg-primary-soft text-primary font-semibold"
-                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                            ? "bg-sidebar-accent text-sidebar-foreground"
+                            : "text-muted-foreground hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
                         )}
                       >
-                        <Icon className="h-[17px] w-[17px] shrink-0" />
+                        {isActive && (
+                          <span
+                            aria-hidden
+                            className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-primary"
+                          />
+                        )}
+                        <Icon
+                          className={cn(
+                            "size-[16px] shrink-0 transition-colors",
+                            isActive
+                              ? "text-primary"
+                              : "text-muted-foreground/85 group-hover:text-sidebar-foreground",
+                          )}
+                        />
                         <span className="flex-1 truncate">
                           {t(item.labelKey as string)}
                         </span>
                         {item.beta && (
                           <span
                             aria-label={t("beta")}
-                            className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-muted-foreground uppercase"
+                            className="rounded border border-border/80 bg-muted/80 px-1.5 py-px text-[9.5px] font-medium tracking-wider text-muted-foreground uppercase"
                           >
                             {t("beta")}
                           </span>
@@ -240,10 +267,10 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                               count: totalUnread,
                             })}
                             className={cn(
-                              "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
+                              "flex h-[18px] min-w-[18px] items-center justify-center rounded-md px-1 text-[10px] font-semibold tabular-nums",
                               isActive
                                 ? "bg-primary text-primary-foreground"
-                                : "bg-foreground text-background",
+                                : "bg-foreground/90 text-background",
                             )}
                           >
                             {totalUnread > 99 ? "99+" : totalUnread}
@@ -258,24 +285,37 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           ))}
         </nav>
 
-        {/* Pinned Settings + Single Canonical Desktop Account Menu */}
-        <div className="shrink-0 space-y-2 border-t border-sidebar-border p-3">
+        {/* Pinned Settings + Canonical Desktop Account Menu */}
+        <div className="shrink-0 space-y-1.5 border-t border-sidebar-border/80 p-2.5">
           <Link
             href="/settings"
             aria-current={settingsActive ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium transition-colors",
+              "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13.5px] font-medium transition-colors duration-150",
               settingsActive
-                ? "bg-primary-soft text-primary font-semibold"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                ? "bg-sidebar-accent text-sidebar-foreground"
+                : "text-muted-foreground hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
             )}
           >
-            <SettingsSvg className="h-[17px] w-[17px] shrink-0" />
+            {settingsActive && (
+              <span
+                aria-hidden
+                className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-primary"
+              />
+            )}
+            <SettingsSvg
+              className={cn(
+                "size-[16px] shrink-0",
+                settingsActive
+                  ? "text-primary"
+                  : "text-muted-foreground/85 group-hover:text-sidebar-foreground",
+              )}
+            />
             <span>{t("settings")}</span>
           </Link>
 
           {showAccountStrip && account?.name ? (
-            <div className="flex items-center gap-2 px-3 pt-1 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 px-2.5 pt-1 text-[11.5px] text-muted-foreground">
               <UsersRound className="size-3.5 shrink-0" />
               <span className="truncate" title={account.name}>
                 {account.name}
@@ -286,9 +326,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     const Icon = meta.icon;
                     return (
                       <span
-                        className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase ${meta.className}`}
+                        className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase ${meta.className}`}
                       >
-                        <Icon className="size-3" />
+                        <Icon className="size-2.5" />
                         {t(meta.labelKey as string)}
                       </span>
                     );
@@ -298,8 +338,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           ) : null}
 
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-sidebar-accent focus:bg-sidebar-accent focus:outline-none data-popup-open:bg-sidebar-accent">
-              <Avatar className="size-8 shrink-0">
+            <DropdownMenuTrigger className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent focus:bg-sidebar-accent focus:outline-none data-popup-open:bg-sidebar-accent">
+              <Avatar className="size-7.5 shrink-0">
                 {profile?.avatar_url ? (
                   <AvatarImage
                     src={profile.avatar_url}
@@ -313,37 +353,34 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-sidebar-foreground">
+                <p className="truncate text-[13px] font-medium text-sidebar-foreground">
                   {profile?.full_name ?? t("defaultUser")}
                 </p>
                 <p className="truncate text-[11px] text-muted-foreground">
                   {profile?.email ?? ""}
                 </p>
               </div>
+              <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground/70" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
               side="top"
               sideOffset={6}
-              className="min-w-56 bg-popover text-popover-foreground ring-border"
+              className="min-w-52"
             >
               <DropdownMenuItem
                 render={
                   <Link
                     href="/settings?tab=profile"
                     onClick={onClose}
-                    className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
                   />
                 }
               >
                 <UserSvg className="size-4" />
                 {t("menuProfile")}
               </DropdownMenuItem>
-              <DropdownMenuSeparator className="bg-border" />
-              <DropdownMenuItem
-                onClick={signOut}
-                className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
-              >
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={signOut}>
                 <LogOutSvg className="size-4" />
                 {t("menuSignOut")}
               </DropdownMenuItem>

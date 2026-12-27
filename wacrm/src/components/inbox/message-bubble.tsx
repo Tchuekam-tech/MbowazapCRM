@@ -68,11 +68,14 @@ function StatusIcon({
     case "delivered":
       return <CheckCheck className="h-3 w-3 text-primary-foreground/70" />;
     case "read":
-      return <CheckCheck className="h-3 w-3 text-sky-200 dark:text-blue-400" />;
+      return <CheckCheck className="size-3 text-primary-foreground" />;
     case "failed":
       return (
-        <span className="inline-flex" title={title ?? undefined}>
-          <XCircle className="h-3 w-3 text-red-400" />
+        <span
+          className="inline-flex items-center rounded-full bg-destructive px-0.5 py-0.5 text-white"
+          title={title ?? undefined}
+        >
+          <XCircle className="size-2.5" />
         </span>
       );
     default:

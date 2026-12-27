@@ -72,7 +72,7 @@ export default function AutomationLogsPage({
   if (error) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3">
-        <p className="text-sm text-red-400">{error}</p>
+        <p className="text-sm text-destructive">{error}</p>
         <Button variant="outline" onClick={() => router.push("/automations")}>
           {t("back")}
         </Button>
@@ -100,8 +100,10 @@ export default function AutomationLogsPage({
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div>
-          <h1 className="text-2xl font-bold text-foreground">{automation.name}</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t("title")}</p>
+          <h1 className="font-heading text-[22px] font-semibold tracking-[-0.025em] text-foreground sm:text-2xl">
+            {automation.name}
+          </h1>
+          <p className="mt-0.5 text-[13.5px] text-muted-foreground">{t("title")}</p>
         </div>
       </div>
 
@@ -150,7 +152,7 @@ export default function AutomationLogsPage({
                 {isOpen && (
                   <div className="border-t border-border px-4 py-3">
                     {log.error_message && (
-                      <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                      <p className="mb-3 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-xs text-destructive">
                         {log.error_message}
                       </p>
                     )}
@@ -176,14 +178,14 @@ export default function AutomationLogsPage({
 function StatusBadge({ status, t }: { status: AutomationLog["status"], t: ReturnType<typeof useTranslations> }) {
   const classes =
     status === "success"
-      ? "border-primary/30 bg-primary/10 text-primary"
+      ? "border-success/25 bg-success-soft text-success"
       : status === "partial"
-      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-      : "border-red-500/30 bg-red-500/10 text-red-300"
+      ? "border-warning/30 bg-warning-soft text-warning"
+      : "border-destructive/25 bg-destructive/10 text-destructive"
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium",
         classes,
       )}
     >
@@ -198,12 +200,12 @@ function StepRow({ result }: { result: AutomationLogStepResult }) {
     <li className="flex items-start gap-2 text-xs">
       <span
         className={cn(
-          "mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full",
-          ok ? "bg-primary/20 text-primary" : "bg-red-500/20 text-red-400",
+          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
+          ok ? "bg-success-soft text-success" : "bg-destructive/12 text-destructive",
         )}
         aria-hidden
       >
-        {ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
+        {ok ? <Check className="size-3" /> : <X className="size-3" />}
       </span>
       <span className="text-muted-foreground">{result.step_type}</span>
       {result.detail && (

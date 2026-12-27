@@ -2,6 +2,9 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import { AlertCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 
 export default function AppError({
   error,
@@ -15,33 +18,33 @@ export default function AppError({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-      <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-center shadow-sm space-y-4">
-        <h1 className="text-lg font-semibold">Something went wrong</h1>
-        <p className="text-sm text-muted-foreground">
-          An unexpected error occurred while loading this page. You can retry or return to the dashboard.
-        </p>
-        {error.digest && (
-          <p className="font-mono text-xs text-muted-foreground">
-            Reference: {error.digest}
-          </p>
-        )}
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <button
-            type="button"
-            onClick={reset}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Try again
-          </button>
-          <Link
-            href="/dashboard"
-            className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-accent"
-          >
-            Dashboard
-          </Link>
-        </div>
-      </div>
+    <div className="flex min-h-[100dvh] items-center justify-center bg-background p-6 text-foreground">
+      <Card className="surface-elevated w-full max-w-md border-border/90 bg-card py-6">
+        <CardContent className="space-y-4 px-6 text-center">
+          <div className="mx-auto flex size-10 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+            <AlertCircle className="size-5" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-heading text-lg font-semibold tracking-[-0.02em]">
+              Something went wrong
+            </h1>
+            <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+              An unexpected error occurred while loading this page. You can retry or return to the dashboard.
+            </p>
+          </div>
+          {error.digest && (
+            <p className="rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+              Ref: {error.digest}
+            </p>
+          )}
+          <div className="flex items-center justify-center gap-2.5 pt-2">
+            <Button onClick={reset}>Try again</Button>
+            <Button variant="outline" render={<Link href="/dashboard" />}>
+              Dashboard
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

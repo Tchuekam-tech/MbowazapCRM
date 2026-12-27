@@ -76,45 +76,45 @@ export function ExecutiveCommandBar({ jarvis }: ExecutiveCommandBarProps) {
   };
 
   return (
-    <section className="apple-card rounded-2xl border border-border/80 bg-card p-4 sm:p-5">
+    <section className="surface-card rounded-xl border border-border/90 bg-card p-3.5 sm:p-4">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void askJarvis();
         }}
-        className="flex items-center gap-2.5 rounded-xl border border-border bg-background/70 p-1.5 pl-3.5 transition-colors focus-within:border-primary/50"
+        className="flex items-center gap-2.5 rounded-lg border border-input bg-background/60 p-1 pl-3 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 dark:bg-card-2/50"
       >
-        <SparkPulseSvg className="h-4 w-4 shrink-0 text-primary" />
+        <SparkPulseSvg className="size-4 shrink-0 text-primary" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("askPlaceholder", { name: agentName })}
           disabled={asking}
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/80 focus:outline-none"
         />
         <button
           type="submit"
           disabled={asking || !query.trim()}
           aria-label={t("askSubmit")}
-          className="tap-press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs transition-opacity disabled:opacity-40"
+          className="tap-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
         >
           {asking ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-3.5 animate-spin" />
           ) : (
-            <ArrowRightSvg className="h-4 w-4" />
+            <ArrowRightSvg className="size-3.5" />
           )}
         </button>
       </form>
 
-      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-0.5">
+      <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto">
         {QUICK_AI_CHIPS.map((chip) => (
           <button
             key={chip.label}
             type="button"
             disabled={asking}
             onClick={() => void askJarvis(chip.prompt)}
-            className="tap-press shrink-0 rounded-full border border-border bg-secondary/70 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            className="tap-press shrink-0 cursor-pointer rounded-md border border-border/80 bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground disabled:opacity-50"
           >
             {chip.label}
           </button>
@@ -122,16 +122,16 @@ export function ExecutiveCommandBar({ jarvis }: ExecutiveCommandBarProps) {
       </div>
 
       {answer && (
-        <div className="mt-3.5 rounded-xl border border-border bg-muted/40 p-3.5 text-xs leading-relaxed text-foreground">
+        <div className="mt-3 rounded-lg border border-border/90 bg-muted/35 p-3.5 text-[13px] leading-relaxed text-foreground">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
-              <IntelligenceSvg className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+              <IntelligenceSvg className="size-3.5" />
               {agentName}
             </span>
             <div className="flex items-center gap-2.5">
               <Link
                 href="/jarvis"
-                className="text-[11px] font-semibold text-primary hover:underline"
+                className="text-xs font-medium text-primary hover:underline"
               >
                 Open Console
               </Link>
@@ -139,9 +139,9 @@ export function ExecutiveCommandBar({ jarvis }: ExecutiveCommandBarProps) {
                 type="button"
                 onClick={() => setAnswer(null)}
                 aria-label="Dismiss reply"
-                className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                className="cursor-pointer rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
-                <CloseSvg className="h-3.5 w-3.5" />
+                <CloseSvg className="size-3.5" />
               </button>
             </div>
           </div>

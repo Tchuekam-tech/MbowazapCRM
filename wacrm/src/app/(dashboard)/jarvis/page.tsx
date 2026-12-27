@@ -5,12 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
-  Loader2,
+  AlertCircle,
   RefreshCw,
   Keyboard,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageSkeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
 import { JarvisCommandTab } from '@/components/jarvis/jarvis-command-tab';
@@ -78,79 +82,73 @@ function JarvisPageInner() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              {data?.config.agent_name ? `${data.config.agent_name} — ${t('title')}` : t('title')}
-            </h1>
-            {data && (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  data.config.is_enabled
-                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                    : 'border-border bg-muted text-muted-foreground'
-                }`}
-              >
+      <PageHeader
+        title={
+          data?.config.agent_name
+            ? `${data.config.agent_name} — ${t('title')}`
+            : t('title')
+        }
+        description={t('description')}
+        badge={
+          data ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={data.config.is_enabled ? 'success' : 'secondary'}>
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    data.config.is_enabled ? 'animate-pulse bg-emerald-500' : 'bg-muted-foreground'
+                  className={`size-1.5 rounded-full ${
+                    data.config.is_enabled ? 'bg-success' : 'bg-muted-foreground'
                   }`}
                 />
-                {data.config.is_enabled ? '24/7 ONLINE' : 'STANDBY'}
-              </span>
-            )}
-            {data?.config.typing_simulation_enabled && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                <Keyboard className="h-3 w-3" />
-                Typing Sim ON
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void loadOverview(true)}
-          disabled={loading || refreshing}
-        >
-          <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+                {data.config.is_enabled ? '24/7 Online' : 'Standby'}
+              </Badge>
+              {data.config.typing_simulation_enabled && (
+                <Badge variant="info">
+                  <Keyboard className="size-3" />
+                  Typing Sim
+                </Badge>
+              )}
+            </div>
+          ) : null
+        }
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadOverview(true)}
+            disabled={loading || refreshing}
+          >
+            <RefreshCw className={`size-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        }
+      />
 
       {loading && !data ? (
-        <div className="flex items-center justify-center rounded-xl border border-border bg-card py-20 text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-          Initializing Jarvis 360° Ecosystem Brain…
-        </div>
+        <PageSkeleton cards={4} />
       ) : error && !data ? (
-        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-5 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" />
+            <AlertDescription>{error}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadOverview(true)}>
+            <RefreshCw className="size-3.5" />
+            Retry
+          </Button>
+        </Alert>
       ) : data ? (
         <Tabs value={tab} onValueChange={(v) => setTab(v as JarvisTab)}>
-          <TabsList className="no-scrollbar flex h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/75 p-1 sm:w-fit">
-            <TabsTrigger value="command" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.command')}
-            </TabsTrigger>
-            <TabsTrigger value="actions" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
+          <TabsList>
+            <TabsTrigger value="command">{t('tabs.command')}</TabsTrigger>
+            <TabsTrigger value="actions">
               {t('tabs.actions')}
               {data.todayStats.pendingApprovals > 0 && (
-                <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-md bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
                   {data.todayStats.pendingApprovals}
                 </span>
               )}
             </TabsTrigger>
-            <TabsTrigger value="knowledge" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.knowledge')}
-            </TabsTrigger>
-            <TabsTrigger value="autonomy" className="tap-press shrink-0 rounded-lg px-3.5 py-1.5 text-xs data-active:bg-card data-active:text-foreground data-active:shadow-xs">
-              {t('tabs.autonomy')}
-            </TabsTrigger>
+            <TabsTrigger value="knowledge">{t('tabs.knowledge')}</TabsTrigger>
+            <TabsTrigger value="autonomy">{t('tabs.autonomy')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="command" className="mt-4">
@@ -188,14 +186,7 @@ function JarvisPageInner() {
 
 export default function JarvisPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex items-center justify-center py-20 text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-          Loading Jarvis Command Center…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton cards={4} />}>
       <JarvisPageInner />
     </Suspense>
   );
