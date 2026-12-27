@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { createRuntimeMonitor } = require('../lib/runtimeResilience');
+const { createRuntimeMonitor, DEFAULT_CRON_TICK_TIMEOUT_MS } = require('../lib/runtimeResilience');
 const store = require('../lib/lightweight_store');
 const { createBridgeHandler } = require('../lib/bridge/server');
 const { signRequest } = require('../lib/bridge/signature');
@@ -35,6 +35,39 @@ test('runtimeResilience exposes memory & event loop lag and pings WACRM keepaliv
         assert.equal(typeof snap.eventLoopLagMs.p95, 'number');
         assert.equal(snap.keepAlive.ok, true);
         assert.equal(snap.cronTicker.ok, true);
+    } finally {
+        monitor.stop();
+    }
+});
+
+test('runtimeResilience uses >=60s cron timeout and skips overlapping ticks', async () => {
+    assert.ok(DEFAULT_CRON_TICK_TIMEOUT_MS >= 60_000);
+    let releaseFirst;
+    let calls = 0;
+    const monitor = createRuntimeMonitor({
+        env: {},
+        fetchImpl: async () => {
+            calls += 1;
+            if (calls === 1) {
+                await new Promise((r) => { releaseFirst = r; });
+            }
+            return { ok: true, status: 200 };
+        },
+        log: { log() {}, warn() {}, error() {} },
+    });
+
+    try {
+        const first = monitor.tickWacrmCron('https://crm.example.com', 'secret');
+        const overlapped = await monitor.tickWacrmCron('https://crm.example.com', 'secret');
+        assert.equal(overlapped, false);
+        assert.equal(calls, 1);
+
+        releaseFirst();
+        assert.equal(await first, true);
+
+        // Next tick after completion runs normally
+        assert.equal(await monitor.tickWacrmCron('https://crm.example.com', 'secret'), true);
+        assert.equal(calls, 2);
     } finally {
         monitor.stop();
     }

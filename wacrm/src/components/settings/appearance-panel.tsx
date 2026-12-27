@@ -1,15 +1,32 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { useTheme } from "@/hooks/use-theme";
 import { MODES, THEMES, type Mode, type ThemeId } from "@/lib/themes";
+import {
+  LOCALE_COOKIE,
+  LOCALE_META,
+  SUPPORTED_LOCALES,
+  type AppLocale,
+} from "@/i18n/locales";
 import { cn } from "@/lib/utils";
 import { CheckSvg } from "@/components/icons/app-svg";
 import { SettingsPanelHead } from "./settings-panel-head";
 
 export function AppearancePanel() {
+  const router = useRouter();
+  const locale = useLocale();
   const { theme, setTheme, mode, setMode } = useTheme();
   const t = useTranslations("Settings.appearance");
+
+  function handleSelectLocale(nextLocale: AppLocale) {
+    if (nextLocale === locale) return;
+    document.cookie = `${LOCALE_COOKIE}=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    toast.success(t("languageUpdated", { language: LOCALE_META[nextLocale].nativeLabel }));
+    router.refresh();
+  }
 
   return (
     <section className="max-w-3xl animate-in fade-in-50 duration-200">
@@ -34,6 +51,55 @@ export function AppearancePanel() {
               onPick={() => setMode(m)}
             />
           ))}
+        </div>
+      </div>
+
+      <div className="mt-8 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">
+            {t("language")}
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {t("languageDescription")}
+          </p>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label={t("language")}
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
+        >
+          {SUPPORTED_LOCALES.map((loc) => {
+            const meta = LOCALE_META[loc];
+            const isActive = loc === locale;
+            return (
+              <button
+                key={loc}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                onClick={() => handleSelectLocale(loc)}
+                className={cn(
+                  "apple-card flex flex-col items-start gap-1 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-all",
+                  isActive
+                    ? "border-primary ring-2 ring-primary/25"
+                    : "border-border hover:bg-muted/40",
+                )}
+              >
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className="text-sm font-semibold text-foreground">
+                    {meta.nativeLabel}
+                  </span>
+                  {isActive && (
+                    <CheckSvg className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  )}
+                </div>
+                <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  {loc}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

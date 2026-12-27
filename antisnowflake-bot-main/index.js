@@ -522,7 +522,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
         const lastSentMap = new Map();
         XeonBotInc.sendMessage = async (jid, rawContent, options = {}) => {
             const targetJid = typeof jid === 'string' && jid.endsWith('@lid')
-                ? bridgeState.resolvePreferredJid(jid)
+                ? bridgeState.resolvePreferredJid(jid, phoneNumber)
                 : jid;
             if (targetJid !== jid) {
                 console.log(`[send] Resolved LID ${jid} -> ${targetJid}`);
@@ -614,7 +614,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
         const originalSendPresenceUpdate = XeonBotInc.sendPresenceUpdate.bind(XeonBotInc);
         XeonBotInc.sendPresenceUpdate = (presence, jid) => {
             const targetJid = typeof jid === 'string' && jid.endsWith('@lid')
-                ? bridgeState.resolvePreferredJid(jid)
+                ? bridgeState.resolvePreferredJid(jid, phoneNumber)
                 : jid;
             return originalSendPresenceUpdate(presence, targetJid);
         };

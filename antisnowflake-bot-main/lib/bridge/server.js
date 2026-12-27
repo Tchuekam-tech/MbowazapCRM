@@ -148,8 +148,8 @@ function productionDeps() {
             return Number.isInteger(minutes) && minutes > 0 ? minutes : DEFAULT_HANDOFF_MINUTES;
         },
         state: require('./state'),
-        clearContactMemoryPause: (contact) =>
-            require('../autoReplyManager').clearContactMemoryPause(contact),
+        clearContactMemoryPause: (contact, session) =>
+            require('../autoReplyManager').clearContactMemoryPause(contact, session),
         log: console,
     };
 }
@@ -463,8 +463,8 @@ function createBridgeHandler(overrides = {}) {
             const cmd = parseSendRequest(body);
             const sock = requireConnected(cmd.session);
             const rawJid = recipientJid(cmd.to);
-            let jid = d.state.resolvePreferredJid?.(rawJid) || rawJid;
-            const knownPhoneInState = Boolean(cmd.to.phone && d.state.getLidForPhone?.(cmd.to.phone));
+            let jid = d.state.resolvePreferredJid?.(rawJid, cmd.session) || rawJid;
+            const knownPhoneInState = Boolean(cmd.to.phone && d.state.getLidForPhone?.(cmd.to.phone, cmd.session));
 
             // Verify phone numbers not yet mapped in bridge state are actually
             // registered on WhatsApp so landlines / non-WA numbers fail cleanly
@@ -547,9 +547,9 @@ function createBridgeHandler(overrides = {}) {
             if (cmd.origin === 'agent') {
                 const contact = recipientKey(cmd.to);
                 const until = d.now() + d.handoffMinutes() * 60 * 1000;
-                const current = d.state.getContactPause(contact);
-                if (!current || current < until) d.state.setContactPause(contact, until);
-                d.state.cancelActiveDavilaRun?.(contact, 'agent_send');
+                const current = d.state.getContactPause(contact, cmd.session);
+                if (!current || current < until) d.state.setContactPause(contact, until, cmd.session);
+                d.state.cancelActiveDavilaRun?.(contact, 'agent_send', cmd.session);
             }
 
             return {
@@ -562,7 +562,7 @@ function createBridgeHandler(overrides = {}) {
             const cmd = parsePresenceRequest(body);
             const sock = requireConnected(cmd.session);
             const rawJid = recipientJid(cmd.to);
-            const jid = d.state.resolvePreferredJid?.(rawJid) || rawJid;
+            const jid = d.state.resolvePreferredJid?.(rawJid, cmd.session) || rawJid;
             try {
                 await withTimeout(Promise.resolve(sock.sendPresenceUpdate(cmd.presence, jid)), d.presenceTimeoutMs());
             } catch (err) {
@@ -575,7 +575,7 @@ function createBridgeHandler(overrides = {}) {
             const cmd = parseReactRequest(body);
             const sock = requireConnected(cmd.session);
             const rawJid = recipientJid(cmd.to);
-            const jid = d.state.resolvePreferredJid?.(rawJid) || rawJid;
+            const jid = d.state.resolvePreferredJid?.(rawJid, cmd.session) || rawJid;
             const messageId = d.generateMessageId(sock.user?.id);
             d.state.markCrmSent(messageId);
             try {
@@ -595,9 +595,9 @@ function createBridgeHandler(overrides = {}) {
             const cmd = parseContactAiRequest(body);
             let pausedUntil = null;
             if (cmd.paused) pausedUntil = cmd.minutes ? d.now() + cmd.minutes * 60 * 1000 : PAUSE_FOREVER;
-            d.state.setContactPause(contact, pausedUntil);
+            d.state.setContactPause(contact, pausedUntil, cmd.session);
             if (!cmd.paused && typeof d.clearContactMemoryPause === 'function') {
-                await d.clearContactMemoryPause(contact).catch(() => { });
+                await d.clearContactMemoryPause(contact, cmd.session).catch(() => { });
             }
             return { contact, pausedUntil };
         },

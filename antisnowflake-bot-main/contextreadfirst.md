@@ -58,11 +58,8 @@ This file serves as the absolute source of truth for all architectural modificat
 *   **AI Prompt Summary Injection**: Injects a structured `CONTACT MEMORY` facts card directly into the prompt context before `{HISTORY}` so the bot never repeats questions.
 *   **Dynamic Settings Integration**: Configured `tallyFormLink` and `catalogImages` to read seamlessly from environment variables inside `settings.js`.
 
-### L. Implemented: Production Online Database Integration (lib/autoReplyManager.js)
-*   **Feature Description**: Integrated a high-performance MongoDB online storage engine to persist all conversation history and extracted prospect facts across Railway restarts and crashes.
-*   **Database Target**: Connects asynchronously via `MONGODB_URI` or `MONGO_URL` environment variables.
-*   **Fail-Safe Local Fallback**: Built an elegant fallback controller. If no database URI is configured, or if the database goes temporarily offline, the bot seamlessly and transparently reads and writes to local disk files (`./data/memory/`) without interrupting service or throwing crashes.
-*   **No Dependency Friction**: Automatically installed the official native `mongodb` package client driver into the codebase.
+### L. Persistent Storage Note (lib/autoReplyManager.js)
+*   **Current Storage Engine**: Contact memories are stored per tenant session on local persistent disk under `./data/memory/<session>/<contact>.json` (not MongoDB). Always mount a persistent volume at `/app/data` in Railway/Docker deployments so sessions, bridge outbox, opt-outs, and contact memories survive redeployments.
 
 ### M. Implemented: Multimedia Input Processing: Vision & Voice Notes (lib/autoReplyManager.js)
 *   **Voice Note Transcription**: Downloads in-memory audio buffers dynamically from Baileys. Calls Groq's high-speed OpenAI-compatible Whisper-large-v3 transcription endpoint to translate speech into text, seamlessly merging it into the text reply pipeline.
@@ -115,7 +112,7 @@ This file serves as the absolute source of truth for all architectural modificat
 *   **wacrm → bot** (`lib/bridge/server.js`, mounted at `/bridge/*` in `lib/healthCheck.js`): `ping`, `pair` (code or QR, tagged with wacrm's `pairingRef`), session status, `logout`, Davila on/off per number (`brain`), `send` (text/image/video/audio/document, optional quote), `react`, per-contact Davila pause (`contacts/:contact/ai`).
 *   **Echo safety**: `/bridge/send` picks the WhatsApp message id up front (`generateMessageIDV2`) and records it in `lib/bridge/state.js` BEFORE sending, so the `messages.upsert` echo is recognised as already stored by wacrm.
 *   **Human takeover**: a send with `origin: 'agent'` pauses Davila for that contact for `MBOWAZAP_HANDOFF_MINUTES` (default 120). `lib/autoReplyManager.js` checks the switch + pause before handling AND again right before sending (an agent may take over mid-generation); the Tally reminder scanner in `flows/index.js` honours both too. Bridge state lives in `data/bridge/` — separate from `data/config/`, which the legacy `/api/config` overwrites.
-*   **bot → wacrm** (`lib/bridge/wacrmClient.js`): events are batched per paired number, written to `data/bridge/outbox.jsonl` before delivery and retried with backoff (5s → 5min) until wacrm answers 2xx — nothing is lost while wacrm is down or not deployed yet. Malformed batches go to `data/bridge/deadletter.jsonl`. Also uploads media to wacrm storage. The message mirror that emits events is not wired yet (next step).
+*   **bot → wacrm** (`lib/bridge/wacrmClient.js` & `lib/bridge/reporter.js`): events are batched per paired number, written to `data/bridge/outbox.jsonl` before delivery and retried with backoff (5s → 5min) until wacrm answers 2xx — nothing is lost while wacrm is down or not deployed yet. Malformed batches go to `data/bridge/deadletter.jsonl`. Also uploads media to wacrm storage. Message, status, reaction, contact, deal, opt-out, and AI-pause mirroring is fully wired in `index.js`, `lib/autoReplyManager.js`, `flows/index.js`, and `lib/securityManager.js`.
 *   **Shared QR helper**: the legacy `/qr` route and `/bridge/pair` now share `lib/qrSession.js`.
 *   **Tests**: `npm test` (node:test, `test/bridge/`) — signature vector shared with wacrm, protocol validation, state persistence, every bridge route against a fake socket, outbox retry / dead-letter / restart recovery.
 

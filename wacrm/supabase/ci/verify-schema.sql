@@ -98,6 +98,68 @@ BEGIN
       'anon can still EXECUTE a reply-engine RPC — migration 046 did not apply';
   END IF;
 
+  -- 047 locks mbowazap_events behind RLS.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'mbowazap_events' AND c.relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'mbowazap_events RLS is not enabled — migration 047 did not apply';
+  END IF;
+
+  -- 052–054 core Jarvis & campaign tables.
+  IF to_regclass('public.jarvis_configs') IS NULL THEN
+    RAISE EXCEPTION 'public.jarvis_configs is missing — migration 052 did not apply';
+  END IF;
+  IF to_regclass('public.jarvis_campaigns') IS NULL THEN
+    RAISE EXCEPTION 'public.jarvis_campaigns is missing — migration 054 did not apply';
+  END IF;
+
+  -- 055 switches message_templates uniqueness to account_id and adds the
+  -- server-side response-time RPC (revoked from anon).
+  IF to_regclass('public.message_templates_account_name_language_key') IS NULL THEN
+    RAISE EXCEPTION
+      'message_templates_account_name_language_key is missing — migration 055 did not apply';
+  END IF;
+  IF to_regclass('public.idx_broadcasts_scheduled_due') IS NULL THEN
+    RAISE EXCEPTION
+      'idx_broadcasts_scheduled_due is missing — migration 055 did not apply';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname = 'get_response_time_summary_fast'
+      AND NOT prosecdef
+      AND NOT has_function_privilege('anon', oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION
+      'get_response_time_summary_fast missing or mis-privileged — migration 055 did not apply';
+  END IF;
+
+  -- 056 locks internal SECURITY DEFINER helpers away from anon/authenticated
+  -- and pins search_path on trigger/helper functions.
+  IF EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname IN ('record_webhook_failure', '_bcast_bump', 'recompute_broadcast_counts',
+                      'merge_duplicate_contacts', 'merge_duplicate_conversations')
+      AND (has_function_privilege('anon', oid, 'EXECUTE')
+           OR has_function_privilege('authenticated', oid, 'EXECUTE'))
+  ) THEN
+    RAISE EXCEPTION
+      'internal SECURITY DEFINER function still executable by anon/authenticated — migration 056 did not apply';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname IN ('redeem_invitation', 'remove_account_member', 'set_member_role',
+                      'touch_presence', 'transfer_account_ownership')
+      AND has_function_privilege('anon', oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION
+      'account-management RPC still executable by anon — migration 056 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

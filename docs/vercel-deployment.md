@@ -50,6 +50,7 @@ Internal service-to-service communication uses Vercel Service Bindings:
 
 Configure these in the Vercel Project Settings:
 - `MBOWAZAP_SECRET`: Shared 64-character hex secret for bridge HMAC-SHA256 signatures.
+- `AUTOMATION_CRON_SECRET`: Shared secret on both `wacrm` and `antisnowflake-bot-main` protecting `GET /api/cron/tick` (automations, flows, drips, Buffer sync, Jarvis autonomous cycles & outreach campaigns).
 - `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase anon public key.
 - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role secret key.

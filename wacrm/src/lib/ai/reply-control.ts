@@ -170,12 +170,12 @@ export async function abortInFlightAi(
 
     try {
       handle.abortController.abort(new Error(`Cancelled: ${reason}`));
-    } catch (_) {}
+    } catch {}
 
     if (handle.stopTyping) {
       try {
         await handle.stopTyping();
-      } catch (_) {}
+      } catch {}
     }
   }
 }

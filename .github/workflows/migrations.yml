@@ -1,0 +1,40 @@
+name: Migrations
+
+on:
+  pull_request:
+    paths:
+      - 'wacrm/supabase/**'
+      - '.github/workflows/migrations.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'wacrm/supabase/**'
+      - '.github/workflows/migrations.yml'
+
+concurrency:
+  group: migrations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apply:
+    name: Replay Supabase migrations from scratch
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wacrm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.113.0
+
+      - name: Start Postgres
+        run: supabase db start
+
+      - name: Replay every migration from scratch
+        run: supabase db reset --local --no-seed
+
+      - name: Verify resulting schema
+        run: supabase db query --local --file supabase/ci/verify-schema.sql

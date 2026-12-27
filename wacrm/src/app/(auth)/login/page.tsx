@@ -30,11 +30,19 @@ export default function LoginPage() {
 function LoginPageInner() {
   const searchParams = useSearchParams();
   const inviteToken = searchParams.get("invite");
+  const urlError = searchParams.get("error");
   const t = useTranslations("LoginPage");
+
+  const initialError =
+    urlError === "auth_callback_failed"
+      ? t("authCallbackFailed")
+      : urlError
+        ? t("authGenericError")
+        : null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(false);
   const supabase = createClient();
 
@@ -101,6 +109,7 @@ function LoginPageInner() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="h-10"
               />
             </div>
@@ -124,6 +133,7 @@ function LoginPageInner() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                autoComplete="current-password"
                 className="h-10"
               />
             </div>
@@ -146,6 +156,16 @@ function LoginPageInner() {
               {t("createAccount")}
             </Link>
           </p>
+
+          <div className="mt-4 flex items-center justify-center gap-3 text-xs text-muted-foreground">
+            <Link href="/privacy" className="hover:text-foreground hover:underline">
+              {t("privacy")}
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/terms" className="hover:text-foreground hover:underline">
+              {t("terms")}
+            </Link>
+          </div>
         </CardContent>
       </Card>
     </div>

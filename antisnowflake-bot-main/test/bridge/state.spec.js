@@ -118,3 +118,50 @@ test('pairing ownership and original deadline survive restart and QR adoption', 
     adopted.clearPairingRef('237600000001');
     assert.equal(createBridgeState({ baseDir }).getPairingRef('237600000001'), null);
 });
+
+test('multi-tenant isolation: pauses, Davila runs, and LID mappings are scoped per session and contactAliases is exported', () => {
+    const baseDir = tempDir();
+    const clock = { now: 1_700_000_000_000 };
+    const state = createBridgeState({ baseDir, now: () => clock.now, getAllSockets: () => [] });
+
+    const SESSION_A = '237600000001';
+    const SESSION_B = '237600000002';
+    const CONTACT = '237699999999';
+    const LID_A = '111111111111';
+
+    // contactAliases must be exported and resolve session-scoped LID/phone pairs
+    assert.equal(typeof state.contactAliases, 'function');
+    state.registerLidPhoneMapping(LID_A, CONTACT, { session: SESSION_A });
+    assert.equal(state.getPhoneForLid(LID_A, SESSION_A), CONTACT);
+    assert.equal(state.getPhoneForLid(LID_A, SESSION_B), null);
+    assert.deepEqual(state.contactAliases(LID_A, SESSION_A).sort(), [CONTACT, LID_A].sort());
+    assert.deepEqual(state.contactAliases(LID_A, SESSION_B), [LID_A]);
+
+    // Pausing CONTACT under SESSION_A does not pause CONTACT under SESSION_B
+    state.setContactPause(CONTACT, clock.now + 60_000, SESSION_A);
+    assert.equal(state.isContactPaused(CONTACT, SESSION_A), true);
+    assert.equal(state.isContactPaused(LID_A, SESSION_A), true);
+    assert.equal(state.isContactPaused(CONTACT, SESSION_B), false);
+
+    // Pausing SESSION_B then resuming SESSION_A keeps SESSION_B paused
+    state.setContactPause(CONTACT, PAUSE_FOREVER, SESSION_B);
+    state.setContactPause(CONTACT, null, SESSION_A);
+    assert.equal(state.isContactPaused(CONTACT, SESSION_A), false);
+    assert.equal(state.isContactPaused(CONTACT, SESSION_B), true);
+
+    // Persists per-session isolation across restart
+    const restarted = createBridgeState({ baseDir, now: () => clock.now, getAllSockets: () => [] });
+    assert.equal(restarted.isContactPaused(CONTACT, SESSION_A), false);
+    assert.equal(restarted.isContactPaused(CONTACT, SESSION_B), true);
+    assert.equal(restarted.getPhoneForLid(LID_A, SESSION_A), CONTACT);
+    assert.equal(restarted.getPhoneForLid(LID_A, SESSION_B), null);
+
+    // Active Davila runs are isolated by session
+    const runA = { cancelled: false };
+    const runB = { cancelled: false };
+    state.registerActiveDavilaRun(CONTACT, runA, SESSION_A);
+    state.registerActiveDavilaRun(CONTACT, runB, SESSION_B);
+    assert.equal(state.cancelActiveDavilaRun(CONTACT, 'agent_send', SESSION_A), true);
+    assert.equal(runA.cancelled, true);
+    assert.equal(runB.cancelled, false);
+});

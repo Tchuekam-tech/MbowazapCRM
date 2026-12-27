@@ -42,11 +42,11 @@ async function cleanupTempFiles() {
 }
 
 // Cleanup on startup
-cleanupTempFiles().catch(() => {});
+cleanupTempFiles().catch(() => { });
 
 // Cleanup every hour (unref so it does not keep tests or short-lived scripts alive)
 const cleanupTimer = setInterval(() => {
-    cleanupTempFiles().catch(() => {});
+    cleanupTempFiles().catch(() => { });
 }, 60 * 60 * 1000);
 if (typeof cleanupTimer.unref === 'function') {
     cleanupTimer.unref();

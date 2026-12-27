@@ -27,10 +27,11 @@ import type {
 
 type DB = SupabaseClient
 
-// Remember when fast SQL RPCs (migration 050) are absent on older schemas so
-// the browser doesn't repeat 404 RPC probes on every refresh or range switch.
+// Remember when fast SQL RPCs (migrations 050 / 055) are absent on older
+// schemas so the browser doesn't repeat 404 RPC probes on every refresh.
 let fastMetricsRpcAvailable = true
 let fastSeriesRpcAvailable = true
+let fastResponseTimeRpcAvailable = true
 
 // --- 1. Metric cards ---------------------------------------------------
 
@@ -237,25 +238,98 @@ export async function loadPipelineDonut(db: DB): Promise<PipelineDonutData> {
 // --- 4. Response time by day of week ----------------------------------
 
 export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
-  // Pull the last 14 days of messages in one shot, then walk per
-  // conversation to find each "first inbound" → "first subsequent
-  // outbound" pair. 14 days gives us both "this week" + "last week"
-  // with enough overlap if the user opens the dashboard late on a
-  // Monday.
+  const now = new Date()
   const fourteenDaysAgo = daysAgoStart(13).toISOString()
-  const { data, error } = await db
-    .from('messages')
-    .select('conversation_id, sender_type, created_at')
-    .gte('created_at', fourteenDaysAgo)
-    .order('conversation_id', { ascending: true })
-    .order('created_at', { ascending: true })
-  if (error) throw error
+  const thisWeekStart = daysAgoStart(mondayIndex(now))
+  const lastWeekStart = daysAgoStart(mondayIndex(now) + 7)
 
-  const rows = (data ?? []) as {
+  // Fast path: server-side SQL RPC (migration 055) — computes exact pairs
+  // over all messages in the window without PostgREST's 1,000-row cap.
+  if (fastResponseTimeRpcAvailable) {
+    try {
+      const tz =
+        typeof Intl !== 'undefined'
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+          : 'UTC'
+      const { data: rpcData, error: rpcErr } = await db.rpc(
+        'get_response_time_summary_fast',
+        {
+          p_start: fourteenDaysAgo,
+          p_this_week_start: thisWeekStart.toISOString(),
+          p_last_week_start: lastWeekStart.toISOString(),
+          p_tz: tz,
+        },
+      )
+      if (rpcErr?.code === 'PGRST202') {
+        fastResponseTimeRpcAvailable = false
+      } else if (!rpcErr && rpcData && typeof rpcData === 'object') {
+        const parsed = rpcData as {
+          buckets?: Array<{
+            dow: number
+            avg_minutes: number | null
+            sample_count: number
+          }>
+          this_week_avg?: number | null
+          last_week_avg?: number | null
+          total_samples?: number
+        }
+        const byDowMap = new Map(
+          (parsed.buckets ?? []).map((b) => [Number(b.dow), b]),
+        )
+        const buckets: ResponseTimeBucket[] = Array.from({ length: 7 }, (_, dow) => {
+          const entry = byDowMap.get(dow)
+          return {
+            dow,
+            avgMinutes:
+              entry?.avg_minutes !== null && entry?.avg_minutes !== undefined
+                ? Number(entry.avg_minutes)
+                : null,
+            samples: Number(entry?.sample_count ?? 0),
+          }
+        })
+        return {
+          buckets,
+          thisWeekAvg:
+            parsed.this_week_avg !== null && parsed.this_week_avg !== undefined
+              ? Number(parsed.this_week_avg)
+              : null,
+          lastWeekAvg:
+            parsed.last_week_avg !== null && parsed.last_week_avg !== undefined
+              ? Number(parsed.last_week_avg)
+              : null,
+        }
+      }
+    } catch {
+      // Fall back to paginated client-side aggregation below.
+    }
+  }
+
+  // Fallback for schemas that haven't applied migration 055 yet:
+  // paginate in 1,000-row pages (up to 5,000 rows) so busy workspaces
+  // aren't silently truncated at PostgREST's default 1,000-row ceiling.
+  const PAGE_SIZE = 1000
+  const MAX_PAGES = 5
+  const rows: {
     conversation_id: string
     sender_type: string
     created_at: string
-  }[]
+  }[] = []
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+    const { data, error } = await db
+      .from('messages')
+      .select('conversation_id, sender_type, created_at')
+      .gte('created_at', fourteenDaysAgo)
+      .order('conversation_id', { ascending: true })
+      .order('created_at', { ascending: true })
+      .range(from, to)
+    if (error) throw error
+    const batch = (data ?? []) as typeof rows
+    rows.push(...batch)
+    if (batch.length < PAGE_SIZE) break
+  }
 
   // Group per conversation, pair unreplied customer messages with the
   // next outbound message from the agent/bot. A single customer message
@@ -282,10 +356,6 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
       pendingCustomer = null
     }
   }
-
-  const now = new Date()
-  const thisWeekStart = daysAgoStart(mondayIndex(now))
-  const lastWeekStart = daysAgoStart(mondayIndex(now) + 7)
 
   // Per-day-of-week buckets, averaged over both weeks' worth of data
   // so each bar has more samples to stand on. If a day has no samples

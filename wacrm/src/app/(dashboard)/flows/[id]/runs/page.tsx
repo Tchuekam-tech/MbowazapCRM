@@ -15,7 +15,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
-import { format, formatDistance, formatDistanceToNow } from "date-fns";
+import { format, formatDistance } from "date-fns";
 
 import { useTranslations } from "next-intl";
 

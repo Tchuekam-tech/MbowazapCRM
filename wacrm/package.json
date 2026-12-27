@@ -2,16 +2,16 @@
   "name": "wacrm",
   "version": "0.8.0",
   "private": true,
-  "description": "Self-hostable CRM template for WhatsApp built on Next.js and Supabase — shared inbox, contacts, sales pipelines, broadcasts, and no-code automations.",
+  "description": "MboWazap CRM — WhatsApp CRM, Marketing Growth OS, and Jarvis AI Employee built on Next.js and Supabase.",
   "license": "MIT",
-  "author": "Arnas Donauskas",
-  "homepage": "https://github.com/ArnasDon/wacrm",
+  "author": "MboWazap / Tchuekam-tech",
+  "homepage": "https://github.com/Tchuekam-tech/MbowazapCRM",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ArnasDon/wacrm.git"
+    "url": "git+https://github.com/Tchuekam-tech/MbowazapCRM.git"
   },
   "bugs": {
-    "url": "https://github.com/ArnasDon/wacrm/issues"
+    "url": "https://github.com/Tchuekam-tech/MbowazapCRM/issues"
   },
   "keywords": [
     "crm",

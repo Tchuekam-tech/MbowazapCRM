@@ -360,12 +360,12 @@ function createReporter({
     function enrichChat(session, chat) {
         if (!chat) return chat;
         if (chat.lid && chat.phone) {
-            state.registerLidPhoneMapping?.(chat.lid, chat.phone, getSelfIdentity(session));
+            state.registerLidPhoneMapping?.(chat.lid, chat.phone, { ...getSelfIdentity(session), session });
         } else if (chat.lid && !chat.phone) {
-            const phone = state.getPhoneForLid?.(chat.lid);
+            const phone = state.getPhoneForLid?.(chat.lid, session);
             if (phone) chat.phone = phone;
         } else if (chat.phone && !chat.lid) {
-            const lid = state.getLidForPhone?.(chat.phone);
+            const lid = state.getLidForPhone?.(chat.phone, session);
             if (lid) chat.lid = lid;
         }
         return chat;
@@ -383,7 +383,7 @@ function createReporter({
         const extras = [obj.jid, obj.pnJid, obj.lid, obj.lidJid, phoneDigitsToJid(obj.phoneNumber)].filter(Boolean);
         const chat = extractChatRef(primary, null, null, extras);
         if (chat.lid && chat.phone) {
-            return Boolean(state.registerLidPhoneMapping?.(chat.lid, chat.phone, getSelfIdentity(session)));
+            return Boolean(state.registerLidPhoneMapping?.(chat.lid, chat.phone, { ...getSelfIdentity(session), session }));
         }
         return false;
     }
@@ -512,8 +512,8 @@ function createReporter({
                 const contact = chat.phone || chat.lid;
                 if (contact) {
                     const until = now() + (Number(process.env.MBOWAZAP_HANDOFF_MINUTES) || 120) * 60 * 1000;
-                    state.setContactPause(contact, until);
-                    state.cancelActiveDavilaRun?.(contact, 'phone_outbound_detected');
+                    state.setContactPause(contact, until, session);
+                    state.cancelActiveDavilaRun?.(contact, 'phone_outbound_detected', session);
                 }
             }
         }
@@ -875,7 +875,7 @@ function createReporter({
                     if (mek?.key && isDirectChat(mek.key.remoteJid) && !mek.key.fromMe) {
                         const chat = extractChatRef(mek.key.remoteJid, mek.key.participant, mek.pushName, extraJidsForMessageKey(mek.key));
                         if (chat.lid && chat.phone) {
-                            state.registerLidPhoneMapping?.(chat.lid, chat.phone, getSelfIdentity(phoneNumber));
+                            state.registerLidPhoneMapping?.(chat.lid, chat.phone, { ...getSelfIdentity(phoneNumber), session: phoneNumber });
                         }
                     }
                 }
@@ -931,7 +931,7 @@ function createReporter({
         sock.ev.on('chats.phoneNumberShare', (share) => {
             try {
                 if (share?.lid && share?.jid) {
-                    state.registerLidPhoneMapping?.(share.lid, share.jid, getSelfIdentity(phoneNumber));
+                    state.registerLidPhoneMapping?.(share.lid, share.jid, { ...getSelfIdentity(phoneNumber), session: phoneNumber });
                     reportContactProfile(phoneNumber, { id: share.jid, lid: share.lid });
                 }
             } catch (err) {

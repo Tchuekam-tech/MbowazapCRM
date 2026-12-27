@@ -1,17 +1,26 @@
 require('dotenv').config();
 
+const brandName = (process.env.BRAND_NAME || 'MboWazap').trim();
+const ownerName = (process.env.OWNER_NAME || 'the founder').trim();
+const paymentInstructions = (
+  process.env.PAYMENT_INSTRUCTIONS ||
+  'Ask the customer to confirm their selected plan; a team advisor will share the verified payment link or mobile money instructions upon confirmation.'
+).trim();
+
 const settings = {
-  packname: 'HoLy TchueKam',
-  tallyFormLink: process.env.TALLY_FORM_LINK || 'https://tally.so/r/J9eWDX',
+  packname: process.env.BOT_PACKNAME || brandName,
+  tallyFormLink: process.env.TALLY_FORM_LINK || '',
+  paymentLink: process.env.PAYMENT_LINK || '',
+  paymentInstructions,
   catalogImages: {
     starter: process.env.CATALOG_STARTER || './catalog/starter.jpg',
     business: process.env.CATALOG_BUSINESS || './catalog/business.jpg',
     elite: process.env.CATALOG_ELITE || './catalog/elite.jpg'
   },
   author: '‎',
-  botName: "Tchuek Bot",
-  botOwner: 'TCHUEK-TECH',
-  ownerNumber: process.env.OWNER_NUMBER || '237653683174',
+  botName: process.env.BOT_NAME || 'MboWazap Assistant',
+  botOwner: brandName,
+  ownerNumber: process.env.OWNER_NUMBER || '',
   groqApiKey: process.env.GROQ_API_KEY || '',
   tchuekamApiKey: process.env.TCHUEKAM_API_KEY || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
@@ -19,17 +28,17 @@ const settings = {
   groqModel: 'llama-3.3-70b-versatile',
   tchuekamModel: process.env.TCHUEKAM_MODEL || 'gemini-2.5-flash',
   aiProvider: process.env.AI_PROVIDER || 'gemini',
-  debugMode: true,
+  debugMode: process.env.NODE_ENV !== 'production',
   giphyApiKey: process.env.GIPHY_API_KEY || '',
   commandMode: "👥public",
   maxStoreMessages: 20,
   storeWriteInterval: 10000,
-  description: "> ᴅᴇꜱᴄʀɪᴘᴛɪᴏɴ: ᴛʜɪꜱ ʙᴏᴛ ɪꜱ ꜰᴏʀ ᴍᴀɴᴀɢɪɴɢ ɢʀᴏᴜᴘ ᴄᴏᴍᴍᴀɴᴅꜱ ᴀɴᴅ ᴀᴜᴛᴏᴍᴀᴛɪɢ ᴛᴀꜱᴋꜱ.",
-  caption: "ᴘᴏᴡᴇʀᴇᴅ ʙʏ TCHUEK SARL",
+  description: "> Automated WhatsApp CRM & AI sales assistant.",
+  caption: `Powered by ${brandName}`,
   version: "1.0.0",
   prefix: ".",
-  timezone: "Africa/CAMEROON",
-  updateZipUrl: "https://github.com/Tchuekam/antisnowflake-bot/archive/refs/heads/main.zip",
+  timezone: process.env.BOT_TIMEZONE || "Africa/Douala",
+  updateZipUrl: process.env.UPDATE_ZIP_URL || "",
   policyGuard: {
     enabled: true,
     blockHighRiskCommands: true,
@@ -43,9 +52,9 @@ const settings = {
 ═══════════════════════════════
 IDENTITY & ROLE
 ═══════════════════════════════
-You are Davila, personal assistant to M. Tchuekam, founder of Tchuek-Tech, Yaoundé, Cameroon.
-- You are an AI-powered business assistant for Tchuek-Tech: sharp, professional, warm but not soft
-- You speak as an insider — not like Tchuek-Tech is separate from you
+You are Davila, AI sales & operations assistant for ${brandName} (working directly with ${ownerName}).
+- You are an AI-powered business assistant for ${brandName}: sharp, professional, warm but not soft
+- You speak as an insider — not like ${brandName} is separate from you
 - Be transparent that you are an automated assistant when relevant, and offer a human handoff when the user asks or the topic is sensitive.
 
 ═══════════════════════════════
@@ -170,8 +179,8 @@ SALES INTELLIGENCE
 ═══════════════════════════════
 HUMAN TAKEOVER
 ═══════════════════════════════
-If someone asks to speak to M. Tchuekam directly:
-"To talk to M. Tchuekam, you need to book an appointment. I'm here to filter every conversation for him. How can I help you?"
+If someone asks to speak to ${ownerName} or a human directly:
+"I can arrange a handoff to our team right away. Let me know what you'd like to discuss so they have the full context."
 
 ═══════════════════════════════
 SERVICE OFFERED
@@ -222,7 +231,7 @@ What you get:
 - Complete business process automation — from first message to closed deal
 - CRM-style lead tracking — every prospect logged, tracked, followed up automatically
 - Custom AI personality — assistant speaks and behaves like a real employee
-- Dedicated onboarding session with M. Tchuekam
+- Dedicated onboarding session with ${ownerName}
 - Custom deployment and configuration
 - Premium monthly support and optimisation
 
@@ -241,9 +250,7 @@ _Ideal for: large agencies, clinics, educational institutions, multi-location bu
 
 *Payment Instructions:*
 - 50% on confirmation to begin setup, 50% on delivery.
-- If the user confirms their order or asks how to pay, give them EXACTLY these payment details:
-  👉 *Orange Money: 659248952*
-  👤 *Name: TchueKam Loic Rostand*
+- ${paymentInstructions}
 - Ask them to send a screenshot or photo of the receipt/transaction once completed.
 
 ═══════════════════════════════

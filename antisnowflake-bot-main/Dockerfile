@@ -29,7 +29,7 @@ RUN mkdir -p /app/data/sessions \
              /app/tmp/pair_sessions \
              /app/temp \
              /app/scratch && \
-    [ -f /app/data/owner.json ] || echo '["237653683174"]' > /app/data/owner.json
+    [ -f /app/data/owner.json ] || echo '[]' > /app/data/owner.json
 
 # Expose ports for Railway (8080) and HF Spaces (7860)
 EXPOSE 8080 7860

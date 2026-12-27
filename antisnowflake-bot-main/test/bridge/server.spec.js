@@ -284,6 +284,24 @@ test('contactAi resume clears both bridge pause and contact memory pause', async
     assert.deepEqual(cleared, [CUSTOMER]);
 });
 
+test('contactAi pauses and resumes are isolated per tenant session', async (t) => {
+    const SESSION_B = '237600000002';
+    const cleared = [];
+    const { call, state } = await startBridge(t, {
+        clearContactMemoryPause: async (contact, session) => { cleared.push([contact, session]); },
+    });
+
+    assert.equal((await call('PUT', `/bridge/contacts/${CUSTOMER}/ai`, { session: SESSION, paused: true })).status, 200);
+    assert.equal(state.isContactPaused(CUSTOMER, SESSION), true);
+    assert.equal(state.isContactPaused(CUSTOMER, SESSION_B), false);
+
+    assert.equal((await call('PUT', `/bridge/contacts/${CUSTOMER}/ai`, { session: SESSION_B, paused: true })).status, 200);
+    assert.equal((await call('PUT', `/bridge/contacts/${CUSTOMER}/ai`, { session: SESSION, paused: false })).status, 200);
+    assert.equal(state.isContactPaused(CUSTOMER, SESSION), false);
+    assert.equal(state.isContactPaused(CUSTOMER, SESSION_B), true);
+    assert.deepEqual(cleared, [[CUSTOMER, SESSION]]);
+});
+
 test('send text uses a pre-registered id and hands the contact over to the agent', async (t) => {
     const { call, sockets, state, clock } = await startBridge(t);
     const sock = fakeSocket();

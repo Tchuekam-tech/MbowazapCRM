@@ -14,8 +14,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { ArrowLeft, Send, Loader2, Users, Save } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Send, Loader2, Users, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+
+function defaultLocalScheduleValue(): string {
+  const target = new Date(Date.now() + 60 * 60 * 1000);
+  target.setSeconds(0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+}
 
 interface AudienceConfig {
   type: string;
@@ -35,6 +42,7 @@ interface Step4Props {
   template: MessageTemplate;
   audience: AudienceConfig;
   onSend: () => void;
+  onSchedule?: (scheduledAtIso: string) => void;
   onSaveDraft?: () => void;
   onBack: () => void;
   isProcessing: boolean;
@@ -47,6 +55,7 @@ export function Step4ScheduleSend({
   template,
   audience,
   onSend,
+  onSchedule,
   onSaveDraft,
   onBack,
   isProcessing,
@@ -54,8 +63,22 @@ export function Step4ScheduleSend({
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
   const [showConfirm, setShowConfirm] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState<'now' | 'schedule'>('now');
+  const [scheduledLocal, setScheduledLocal] = useState<string>(() =>
+    defaultLocalScheduleValue(),
+  );
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
   const [loadingReach, setLoadingReach] = useState(true);
+
+  const scheduledDate =
+    deliveryMode === 'schedule' && scheduledLocal
+      ? new Date(scheduledLocal)
+      : null;
+  const isScheduleValid =
+    deliveryMode === 'now' ||
+    (scheduledDate !== null &&
+      !Number.isNaN(scheduledDate.getTime()) &&
+      scheduledDate.getTime() > Date.now() + 60_000);
 
   useEffect(() => {
     async function calculateReach() {
@@ -155,6 +178,67 @@ export function Step4ScheduleSend({
         />
       </div>
 
+      {/* Delivery Timing (Send Now vs Schedule) */}
+      {onSchedule && (
+        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-3">
+          <p className="text-sm font-medium text-foreground">
+            {t('scheduleSend.deliveryTiming')}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setDeliveryMode('now')}
+              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                deliveryMode === 'now'
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Send className="h-3.5 w-3.5" />
+              {t('scheduleSend.deliveryNow')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeliveryMode('schedule')}
+              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                deliveryMode === 'schedule'
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              {t('scheduleSend.deliveryLater')}
+            </button>
+          </div>
+          {deliveryMode === 'schedule' && (
+            <div className="space-y-1.5 pt-1">
+              <label
+                htmlFor="broadcast-schedule-at"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                {t('scheduleSend.scheduleAtLabel')}
+              </label>
+              <Input
+                id="broadcast-schedule-at"
+                type="datetime-local"
+                value={scheduledLocal}
+                onChange={(e) => setScheduledLocal(e.target.value)}
+                className="border-border bg-background text-foreground"
+              />
+              {!isScheduleValid ? (
+                <p className="text-xs text-rose-600 dark:text-rose-400">
+                  {t('scheduleSend.scheduleFutureError')}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t('scheduleSend.scheduleTimezoneHint')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Summary Card */}
       <div className="rounded-xl border border-border bg-card/50 p-4 space-y-3">
         <p className="text-sm font-medium text-foreground">{t('scheduleSend.summary')}</p>
@@ -234,25 +318,47 @@ export function Step4ScheduleSend({
           <DialogTrigger
             render={
               <Button
-                disabled={!name.trim() || isProcessing}
+                disabled={!name.trim() || !isScheduleValid || isProcessing}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               />
             }
           >
-            <Send className="h-4 w-4" />
-            {t('scheduleSend.sendNow')}
+            {deliveryMode === 'schedule' ? (
+              <>
+                <CalendarClock className="h-4 w-4" />
+                {t('scheduleSend.scheduleBroadcast')}
+              </>
+            ) : (
+              <>
+                <Send className="h-4 w-4" />
+                {t('scheduleSend.sendNow')}
+              </>
+            )}
           </DialogTrigger>
           <DialogContent className="border-border bg-popover sm:max-w-md">
             <DialogHeader>
-              <DialogTitle className="text-popover-foreground">{t('scheduleSend.confirmTitle')}</DialogTitle>
+              <DialogTitle className="text-popover-foreground">
+                {deliveryMode === 'schedule'
+                  ? t('scheduleSend.confirmScheduleTitle')
+                  : t('scheduleSend.confirmTitle')}
+              </DialogTitle>
               <DialogDescription className="text-muted-foreground">
-                {t.rich('scheduleSend.confirmDesc', {
-                  count: estimatedReach,
-                  template: template.name,
-                  b: (chunks) => (
-                    <span className="font-medium text-popover-foreground">{chunks}</span>
-                  ),
-                })}
+                {deliveryMode === 'schedule' && scheduledDate
+                  ? t.rich('scheduleSend.confirmScheduleDesc', {
+                      count: estimatedReach,
+                      template: template.name,
+                      when: scheduledDate.toLocaleString(),
+                      b: (chunks) => (
+                        <span className="font-medium text-popover-foreground">{chunks}</span>
+                      ),
+                    })
+                  : t.rich('scheduleSend.confirmDesc', {
+                      count: estimatedReach,
+                      template: template.name,
+                      b: (chunks) => (
+                        <span className="font-medium text-popover-foreground">{chunks}</span>
+                      ),
+                    })}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -266,12 +372,25 @@ export function Step4ScheduleSend({
               <Button
                 onClick={() => {
                   setShowConfirm(false);
-                  onSend();
+                  if (deliveryMode === 'schedule' && scheduledDate && onSchedule) {
+                    onSchedule(scheduledDate.toISOString());
+                  } else {
+                    onSend();
+                  }
                 }}
                 className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
-                <Send className="h-4 w-4" />
-                {t('scheduleSend.sendNow')}
+                {deliveryMode === 'schedule' ? (
+                  <>
+                    <CalendarClock className="h-4 w-4" />
+                    {t('scheduleSend.scheduleBroadcast')}
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" />
+                    {t('scheduleSend.sendNow')}
+                  </>
+                )}
               </Button>
             </DialogFooter>
           </DialogContent>

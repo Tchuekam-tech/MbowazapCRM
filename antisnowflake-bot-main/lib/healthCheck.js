@@ -14,6 +14,7 @@
  */
 
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
@@ -49,7 +50,7 @@ function queryParam(val) {
     return typeof val === 'string' ? val : '';
 }
 
-function readJsonBody(req, maxBytes = 1024 * 1024) {
+function readRawBody(req, maxBytes = 1024 * 1024) {
     return new Promise((resolve, reject) => {
         const chunks = [];
         let bytes = 0;
@@ -79,14 +80,7 @@ function readJsonBody(req, maxBytes = 1024 * 1024) {
             if (settled) return;
             settled = true;
             cleanup();
-            try {
-                const raw = Buffer.concat(chunks).toString('utf8');
-                resolve(JSON.parse(raw));
-            } catch (e) {
-                const err = new Error('Invalid JSON payload');
-                err.statusCode = 400;
-                reject(err);
-            }
+            resolve(Buffer.concat(chunks));
         };
 
         const onError = (err) => {
@@ -101,6 +95,69 @@ function readJsonBody(req, maxBytes = 1024 * 1024) {
         req.on('end', onEnd);
         req.on('error', onError);
     });
+}
+
+async function readJsonBody(req, maxBytes = 1024 * 1024) {
+    const rawBuf = await readRawBody(req, maxBytes);
+    try {
+        return JSON.parse(rawBuf.toString('utf8'));
+    } catch (_) {
+        const err = new Error('Invalid JSON payload');
+        err.statusCode = 400;
+        throw err;
+    }
+}
+
+function safeEqualStr(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Verifies inbound Tally webhook requests.
+ * - When TALLY_SIGNING_SECRET is configured: requires either a valid
+ *   HMAC-SHA256 `Tally-Signature` header (base64 or hex) or a matching
+ *   `x-tally-secret` / `Authorization: Bearer <secret>` header.
+ * - When MBOWAZAP_SECRET is configured (CRM production mode) and
+ *   TALLY_SIGNING_SECRET is absent: fails closed with 503 unless
+ *   ALLOW_UNSIGNED_TALLY_WEBHOOK=true is explicitly set.
+ */
+function verifyTallyRequest(req, rawBody, env = process.env) {
+    const signingSecret = String(env.TALLY_SIGNING_SECRET || '').trim();
+    if (!signingSecret) {
+        if (readSecret(env) && env.ALLOW_UNSIGNED_TALLY_WEBHOOK !== 'true') {
+            return {
+                ok: false,
+                status: 503,
+                error: 'Tally webhook is disabled until TALLY_SIGNING_SECRET is configured.',
+            };
+        }
+        return { ok: true };
+    }
+
+    const headerSig = String(req.headers['tally-signature'] || '').trim();
+    if (headerSig) {
+        const expectedB64 = crypto.createHmac('sha256', signingSecret).update(rawBody).digest('base64');
+        const expectedHex = crypto.createHmac('sha256', signingSecret).update(rawBody).digest('hex');
+        if (safeEqualStr(headerSig, expectedB64) || safeEqualStr(headerSig, expectedHex)) {
+            return { ok: true };
+        }
+    }
+
+    const sharedHeader = String(req.headers['x-tally-secret'] || '').trim();
+    if (sharedHeader && safeEqualStr(sharedHeader, signingSecret)) {
+        return { ok: true };
+    }
+
+    const authHeader = String(req.headers['authorization'] || '').trim();
+    if (authHeader.startsWith('Bearer ') && safeEqualStr(authHeader.slice(7).trim(), signingSecret)) {
+        return { ok: true };
+    }
+
+    return { ok: false, status: 401, error: 'Invalid or missing Tally webhook signature.' };
 }
 
 function startHealthCheckServer(port = process.env.PORT || 8080, host = process.env.HOST || '::') {
@@ -119,10 +176,20 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
             return;
         }
 
-        // CORS headers (for local web frontend and dashboard only)
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        const isCrmMode = Boolean(readSecret(process.env));
+
+        // CORS headers: only allow wildcard origin in local standalone dashboard mode.
+        // In CRM mode, restrict to explicit ALLOWED_ORIGIN if configured.
+        const allowedOrigin = (process.env.ALLOWED_ORIGIN || '').trim();
+        if (!isCrmMode) {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+            res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        } else if (allowedOrigin) {
+            res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+            res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+            res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Tally-Signature, x-tally-secret');
+        }
 
         if (req.method === 'OPTIONS') {
             res.writeHead(204);
@@ -132,7 +199,7 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
 
         // CRM mode disables the legacy unsigned management routes.
         // Legacy QR/code/config/logout/send routes must not bypass ownership.
-        if (readSecret(process.env) &&
+        if (isCrmMode &&
             ['/', '/pair', '/qr', '/api/status', '/api/config', '/api/disconnect', '/api/send'].includes(pathname)) {
             res.writeHead(403, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'Use the authenticated CRM gateway.' }));
@@ -458,27 +525,48 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
         }
 
         // ──────────────────────────────────────────────
-        // Route: /tally-webhook → Tally submission webhook
+        // Route: /tally-webhook → Tally submission webhook (signature-verified)
         // ──────────────────────────────────────────────
         if (pathname === '/tally-webhook' && req.method === 'POST') {
+            let rawBody;
             let payload;
             try {
-                payload = await readJsonBody(req, 1024 * 1024);
+                rawBody = await readRawBody(req, 1024 * 1024);
             } catch (err) {
                 res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ error: err.message }));
                 return;
             }
-            try {
-                console.log('[Tally Webhook] Received webhook call:', JSON.stringify(payload));
 
+            const authVerdict = verifyTallyRequest(req, rawBody, process.env);
+            if (!authVerdict.ok) {
+                res.writeHead(authVerdict.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: authVerdict.error }));
+                return;
+            }
+
+            try {
+                payload = JSON.parse(rawBody.toString('utf8'));
+            } catch (_) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Invalid JSON payload' }));
+                return;
+            }
+
+            try {
                 let phone = null;
+                const looksLikeIntlPhone = (val) => {
+                    if (typeof val !== 'string') return false;
+                    const compact = val.replace(/[\s\-().]/g, '');
+                    return /^\+?\d{8,15}$/.test(compact);
+                };
+
                 if (payload && (typeof payload.phone === 'string' || typeof payload.phone === 'number')) {
                     phone = String(payload.phone);
                 } else if (payload?.data && Array.isArray(payload.data.fields)) {
                     for (const field of payload.data.fields) {
                         if (field.type === 'INPUT_PHONE_NUMBER' || field.type === 'PHONE_NUMBER' ||
-                            (field.value && typeof field.value === 'string' && /^(?:\+?237)?\s*6\d{8}$/.test(field.value.replace(/\s/g, '')))) {
+                            looksLikeIntlPhone(field.value)) {
                             phone = String(field.value);
                             break;
                         }
@@ -486,12 +574,14 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
                 }
 
                 if (!phone && payload && typeof payload === 'object') {
-                    const findPhone = (obj) => {
-                        for (const k in obj) {
-                            if (typeof obj[k] === 'string' && /^(?:\+?237)?\s*6\d{8}$/.test(obj[k].replace(/\s/g, ''))) {
-                                return obj[k];
-                            } else if (typeof obj[k] === 'object' && obj[k] !== null) {
-                                const found = findPhone(obj[k]);
+                    const findPhone = (obj, depth = 0) => {
+                        if (depth > 6) return null;
+                        for (const k of Object.keys(obj)) {
+                            const val = obj[k];
+                            if (typeof val === 'string' && /phone|tel|whatsapp|mobile/i.test(k) && looksLikeIntlPhone(val)) {
+                                return val;
+                            } else if (typeof val === 'object' && val !== null) {
+                                const found = findPhone(val, depth + 1);
                                 if (found) return found;
                             }
                         }
@@ -508,8 +598,14 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
                 }
 
                 let cleanPhone = String(phone).replace(/[^0-9]/g, '');
-                if (cleanPhone.length === 9 && cleanPhone.startsWith('6')) {
-                    cleanPhone = '237' + cleanPhone;
+                const defaultCc = String(process.env.DEFAULT_COUNTRY_CODE || '237').replace(/[^0-9]/g, '');
+                if (cleanPhone.length === 9 && cleanPhone.startsWith('6') && defaultCc) {
+                    cleanPhone = defaultCc + cleanPhone;
+                }
+                if (cleanPhone.length < 8 || cleanPhone.length > 15) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'Invalid phone number in payload' }));
+                    return;
                 }
 
                 const jid = `${cleanPhone}@s.whatsapp.net`;
@@ -588,5 +684,6 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
 
 module.exports = {
     updateActiveTime,
-    startHealthCheckServer
+    startHealthCheckServer,
+    verifyTallyRequest,
 };

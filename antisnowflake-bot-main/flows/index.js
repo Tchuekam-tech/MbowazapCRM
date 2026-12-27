@@ -293,8 +293,10 @@ Optimisez vos ventes dès aujourd'hui.`;
         case 'COMMITMENT': {
             if (intent === 'CONFIRM_YES') {
                 // Step 8B: Risk Reversal & Close
-                const paymentLink = settings.paymentLink || 'https://cinetpay.com/pay-placeholder';
-                const closeText = `Si après 7 jours vous n'êtes pas satisfait, on rembourse sans question. Aucun risque.\n\nVeuillez procéder au paiement via ce lien sécurisé (CinetPay / Orange Money) : ${paymentLink}`;
+                const paymentLink = (settings.paymentLink || process.env.PAYMENT_LINK || '').trim();
+                const closeText = paymentLink
+                    ? `Si après 7 jours vous n'êtes pas satisfait, on rembourse sans question. Aucun risque.\n\nVeuillez procéder au paiement via ce lien sécurisé : ${paymentLink}`
+                    : `Si après 7 jours vous n'êtes pas satisfait, on rembourse sans question. Aucun risque.\n\nUn conseiller va vous transmettre le lien de paiement sécurisé dans quelques instants.`;
                 await sender.sendText(chatId, closeText, m);
                 
                 session.state = 'CLOSED';
@@ -539,7 +541,7 @@ function initFlowScanner(sock) {
                     const contactNumber = file.slice(0, -5);
                     const senderId = `${contactNumber}@s.whatsapp.net`;
                     // A human took over this contact from the wacrm inbox
-                    if (bridgeState.isContactPaused(contactNumber)) continue;
+                    if (bridgeState.isContactPaused(contactNumber, biz)) continue;
 
                     const session = loadSession(senderId, biz);
                     if (session.state === 'TALLY_SENT' && !session.tallySubmitted && session.tallySentAt && !session.tallyReminderSent) {

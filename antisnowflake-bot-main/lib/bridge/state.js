@@ -61,36 +61,81 @@ function createBridgeState({
     const pairingRefs = new Map(Object.entries(readJson(pairingRefsFile, {}))); // survives restart
     const pairingStatuses = new Map(); // pairingRef -> { state, session, me, reason, updatedAt, expiresAt }
     const davilaCache = new Map(); // session -> boolean
-    let pauses = null; // contact -> pausedUntil (ms); loaded lazily
-    let lidToPhone = null; // lidDigits -> phoneDigits; loaded lazily
-    let phoneToLid = null; // phoneDigits -> lidDigits; loaded lazily
+    let pauses = null; // "session:contact" or legacy "contact" -> pausedUntil (ms); loaded lazily
+    let lidMaps = null; // { bySession: Map<session, { lidToPhone, phoneToLid }>, legacy: { lidToPhone, phoneToLid } }
 
     function cleanDigits(value) {
         return String(value || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
     }
 
+    function normalizeOptionalSession(session) {
+        if (session === null || session === undefined || session === '') return null;
+        const s = String(session).trim();
+        if (!SESSION_PATTERN.test(s)) throw new Error(`Invalid session key: ${session}`);
+        return s;
+    }
+
+    function trySessionDigits(value) {
+        if (!value) return null;
+        const digits = cleanDigits(value);
+        return SESSION_PATTERN.test(digits) ? digits : null;
+    }
+
+    function emptyPairMap() {
+        return { lidToPhone: new Map(), phoneToLid: new Map() };
+    }
+
+    function populatePairMap(target, obj) {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        for (const [lid, phone] of Object.entries(obj)) {
+            if (CONTACT_PATTERN.test(lid) && SESSION_PATTERN.test(phone) && lid !== phone) {
+                target.lidToPhone.set(lid, phone);
+                target.phoneToLid.set(phone, lid);
+            }
+        }
+    }
+
     function loadLidMaps() {
-        if (!lidToPhone || !phoneToLid) {
+        if (!lidMaps) {
             const saved = readJson(lidMapFile, {});
-            lidToPhone = new Map();
-            phoneToLid = new Map();
+            lidMaps = { bySession: new Map(), legacy: emptyPairMap() };
             if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-                for (const [lid, phone] of Object.entries(saved)) {
-                    if (CONTACT_PATTERN.test(lid) && SESSION_PATTERN.test(phone) && lid !== phone) {
-                        lidToPhone.set(lid, phone);
-                        phoneToLid.set(phone, lid);
+                if (saved._v === 2 && saved.bySession && typeof saved.bySession === 'object') {
+                    for (const [sess, entries] of Object.entries(saved.bySession)) {
+                        if (!SESSION_PATTERN.test(sess)) continue;
+                        const pair = emptyPairMap();
+                        populatePairMap(pair, entries);
+                        if (pair.lidToPhone.size > 0) lidMaps.bySession.set(sess, pair);
                     }
+                    populatePairMap(lidMaps.legacy, saved.legacy);
+                } else {
+                    // Backward-compatible flat format: { lid: phone }
+                    populatePairMap(lidMaps.legacy, saved);
                 }
             }
         }
-        return { lidToPhone, phoneToLid };
+        return lidMaps;
+    }
+
+    function persistLidMaps(maps) {
+        const bySessionObj = {};
+        for (const [sess, pair] of maps.bySession) {
+            if (pair.lidToPhone.size > 0) {
+                bySessionObj[sess] = Object.fromEntries(pair.lidToPhone);
+            }
+        }
+        writeJsonAtomic(lidMapFile, {
+            _v: 2,
+            bySession: bySessionObj,
+            legacy: Object.fromEntries(maps.legacy.lidToPhone),
+        });
     }
 
     function isNonDirectJid(value) {
         return typeof value === 'string' && /@(g\.us|broadcast|newsletter)$/i.test(value);
     }
 
-    function registerLidPhoneMapping(lidOrJid, phoneOrJid, { selfPhone, selfLid } = {}) {
+    function registerLidPhoneMapping(lidOrJid, phoneOrJid, { selfPhone, selfLid, session } = {}) {
         if (!lidOrJid || !phoneOrJid) return false;
         if (isNonDirectJid(lidOrJid) || isNonDirectJid(phoneOrJid)) return false;
         if (typeof phoneOrJid === 'string' && phoneOrJid.endsWith('@lid')) return false;
@@ -105,68 +150,106 @@ function createBridgeState({
         if (cleanSelfPhone && phone === cleanSelfPhone) return false;
         if (cleanSelfLid && lid === cleanSelfLid) return false;
 
+        const scope = trySessionDigits(session) || trySessionDigits(selfPhone);
         const maps = loadLidMaps();
-        if (maps.lidToPhone.get(lid) === phone && maps.phoneToLid.get(phone) === lid) {
+        let target;
+        if (scope) {
+            target = maps.bySession.get(scope);
+            if (!target) {
+                target = emptyPairMap();
+                maps.bySession.set(scope, target);
+            }
+        } else {
+            target = maps.legacy;
+        }
+
+        if (target.lidToPhone.get(lid) === phone && target.phoneToLid.get(phone) === lid) {
             return false;
         }
 
-        const prevPhone = maps.lidToPhone.get(lid);
+        const prevPhone = target.lidToPhone.get(lid);
         if (prevPhone && prevPhone !== phone) {
-            maps.phoneToLid.delete(prevPhone);
+            target.phoneToLid.delete(prevPhone);
         }
-        const prevLid = maps.phoneToLid.get(phone);
+        const prevLid = target.phoneToLid.get(phone);
         if (prevLid && prevLid !== lid) {
-            maps.lidToPhone.delete(prevLid);
+            target.lidToPhone.delete(prevLid);
         }
 
         // Refresh insertion order on update
-        maps.lidToPhone.delete(lid);
-        maps.lidToPhone.set(lid, phone);
-        maps.phoneToLid.set(phone, lid);
+        target.lidToPhone.delete(lid);
+        target.lidToPhone.set(lid, phone);
+        target.phoneToLid.set(phone, lid);
 
-        while (maps.lidToPhone.size > MAX_LID_MAPPINGS) {
-            const oldestLid = maps.lidToPhone.keys().next().value;
+        while (target.lidToPhone.size > MAX_LID_MAPPINGS) {
+            const oldestLid = target.lidToPhone.keys().next().value;
             if (oldestLid === undefined) break;
-            const oldestPhone = maps.lidToPhone.get(oldestLid);
-            maps.lidToPhone.delete(oldestLid);
-            if (oldestPhone && maps.phoneToLid.get(oldestPhone) === oldestLid) {
-                maps.phoneToLid.delete(oldestPhone);
+            const oldestPhone = target.lidToPhone.get(oldestLid);
+            target.lidToPhone.delete(oldestLid);
+            if (oldestPhone && target.phoneToLid.get(oldestPhone) === oldestLid) {
+                target.phoneToLid.delete(oldestPhone);
             }
         }
 
-        writeJsonAtomic(lidMapFile, Object.fromEntries(maps.lidToPhone));
+        persistLidMaps(maps);
         return true;
     }
 
-    function getPhoneForLid(lidOrJid) {
+    function getPhoneForLid(lidOrJid, session = null) {
         if (!lidOrJid || isNonDirectJid(lidOrJid)) return null;
         const lid = cleanDigits(lidOrJid);
         if (!lid) return null;
-        return loadLidMaps().lidToPhone.get(lid) || null;
+        const maps = loadLidMaps();
+        const scope = trySessionDigits(session);
+        if (scope) {
+            const scoped = maps.bySession.get(scope)?.lidToPhone.get(lid);
+            if (scoped) return scoped;
+            return maps.legacy.lidToPhone.get(lid) || null;
+        }
+        const fromLegacy = maps.legacy.lidToPhone.get(lid);
+        if (fromLegacy) return fromLegacy;
+        for (const pair of maps.bySession.values()) {
+            const found = pair.lidToPhone.get(lid);
+            if (found) return found;
+        }
+        return null;
     }
 
-    function getLidForPhone(phoneOrJid) {
+    function getLidForPhone(phoneOrJid, session = null) {
         if (!phoneOrJid || isNonDirectJid(phoneOrJid)) return null;
         const phone = cleanDigits(phoneOrJid);
         if (!phone) return null;
-        return loadLidMaps().phoneToLid.get(phone) || null;
+        const maps = loadLidMaps();
+        const scope = trySessionDigits(session);
+        if (scope) {
+            const scoped = maps.bySession.get(scope)?.phoneToLid.get(phone);
+            if (scoped) return scoped;
+            return maps.legacy.phoneToLid.get(phone) || null;
+        }
+        const fromLegacy = maps.legacy.phoneToLid.get(phone);
+        if (fromLegacy) return fromLegacy;
+        for (const pair of maps.bySession.values()) {
+            const found = pair.phoneToLid.get(phone);
+            if (found) return found;
+        }
+        return null;
     }
 
-    function resolvePreferredJid(jid) {
+    function resolvePreferredJid(jid, session = null) {
         if (typeof jid === 'string' && jid.endsWith('@lid')) {
-            const phone = getPhoneForLid(jid);
+            const phone = getPhoneForLid(jid, session);
             if (phone) return `${phone}@s.whatsapp.net`;
         }
         return jid;
     }
 
-    function contactAliases(contact) {
+    function contactAliases(contact, session = null) {
         const key = String(contact || '').trim();
         if (!key) return [];
         const aliases = new Set([key]);
-        const phone = getPhoneForLid(key);
+        const phone = getPhoneForLid(key, session);
         if (phone) aliases.add(phone);
-        const lid = getLidForPhone(key);
+        const lid = getLidForPhone(key, session);
         if (lid) aliases.add(lid);
         return Array.from(aliases);
     }
@@ -287,46 +370,71 @@ function createBridgeState({
         return session ? isDavilaEnabled(session) : true;
     }
 
-    // contact -> Set of { abort, stopPresence, cancelled: boolean }. Two
-    // messages close together start two runs for one contact, so each run
+    // "session:contact" (or unscoped "contact") -> Set of { abort, stopPresence, cancelled: boolean }.
+    // Two messages close together start two runs for one contact, so each run
     // keeps its own entry and removes only that one when it finishes.
     const activeDavilaRuns = new Map();
 
-    function registerActiveDavilaRun(contact, handle) {
-        let runs = activeDavilaRuns.get(contact);
+    function scopedKey(contact, session = null) {
+        const s = trySessionDigits(session);
+        return s ? `${s}:${contact}` : String(contact);
+    }
+
+    function registerActiveDavilaRun(contact, handle, session = null) {
+        const key = scopedKey(contact, session);
+        let runs = activeDavilaRuns.get(key);
         if (!runs) {
             runs = new Set();
-            activeDavilaRuns.set(contact, runs);
+            activeDavilaRuns.set(key, runs);
         }
         runs.add(handle);
     }
 
-    /** Without `handle`, forgets every run for the contact. */
-    function unregisterActiveDavilaRun(contact, handle) {
+    /** Without `handle`, forgets every run for the contact (scoped when session is provided). */
+    function unregisterActiveDavilaRun(contact, handle, session = null) {
+        const key = scopedKey(contact, session);
         if (handle === undefined) {
-            activeDavilaRuns.delete(contact);
+            activeDavilaRuns.delete(key);
             return;
         }
-        const runs = activeDavilaRuns.get(contact);
+        const runs = activeDavilaRuns.get(key);
         if (!runs) return;
         runs.delete(handle);
-        if (runs.size === 0) activeDavilaRuns.delete(contact);
+        if (runs.size === 0) activeDavilaRuns.delete(key);
     }
 
-    function cancelActiveDavilaRun(contact, reason = 'human_takeover') {
+    function cancelRunsAtKey(key, reason) {
+        const runs = activeDavilaRuns.get(key);
+        if (!runs) return false;
+        activeDavilaRuns.delete(key);
         let cancelledAny = false;
-        for (const alias of contactAliases(contact)) {
-            const runs = activeDavilaRuns.get(alias);
-            if (!runs) continue;
-            activeDavilaRuns.delete(alias);
-            for (const handle of runs) {
-                cancelledAny = true;
-                handle.cancelled = true;
-                if (typeof handle.abort === 'function') {
-                    try { handle.abort(new Error(`Cancelled: ${reason}`)); } catch (_) {}
-                }
-                if (typeof handle.stopPresence === 'function') {
-                    try { handle.stopPresence(); } catch (_) {}
+        for (const handle of runs) {
+            cancelledAny = true;
+            handle.cancelled = true;
+            if (typeof handle.abort === 'function') {
+                try { handle.abort(new Error(`Cancelled: ${reason}`)); } catch (_) {}
+            }
+            if (typeof handle.stopPresence === 'function') {
+                try { handle.stopPresence(); } catch (_) {}
+            }
+        }
+        return cancelledAny;
+    }
+
+    function cancelActiveDavilaRun(contact, reason = 'human_takeover', session = null) {
+        const s = trySessionDigits(session);
+        let cancelledAny = false;
+        for (const alias of contactAliases(contact, s)) {
+            if (s) {
+                if (cancelRunsAtKey(`${s}:${alias}`, reason)) cancelledAny = true;
+                if (cancelRunsAtKey(alias, reason)) cancelledAny = true;
+            } else {
+                if (cancelRunsAtKey(alias, reason)) cancelledAny = true;
+                const suffix = `:${alias}`;
+                for (const key of Array.from(activeDavilaRuns.keys())) {
+                    if (key.endsWith(suffix)) {
+                        if (cancelRunsAtKey(key, reason)) cancelledAny = true;
+                    }
                 }
             }
         }
@@ -339,39 +447,61 @@ function createBridgeState({
     }
 
     /** `until` is a ms timestamp, PAUSE_FOREVER, or null to resume Davila. */
-    function setContactPause(contact, until) {
+    function setContactPause(contact, until, session = null) {
         if (!CONTACT_PATTERN.test(contact)) throw new Error(`Invalid contact key: ${contact}`);
+        const s = normalizeOptionalSession(session);
         const map = loadPauses();
         const t = now();
         for (const [key, pausedUntil] of map) {
             if (pausedUntil <= t) map.delete(key);
         }
         if (until === null || until <= t) {
-            for (const alias of contactAliases(contact)) {
-                map.delete(alias);
+            for (const alias of contactAliases(contact, s)) {
+                if (s) {
+                    map.delete(`${s}:${alias}`);
+                } else {
+                    map.delete(alias);
+                    const suffix = `:${alias}`;
+                    for (const key of Array.from(map.keys())) {
+                        if (key.endsWith(suffix)) map.delete(key);
+                    }
+                }
             }
         } else {
-            map.set(contact, until);
-            cancelActiveDavilaRun(contact, 'contact_paused');
+            map.set(s ? `${s}:${contact}` : contact, until);
+            cancelActiveDavilaRun(contact, 'contact_paused', s);
         }
         writeJsonAtomic(pausesFile, Object.fromEntries(map));
     }
 
-    function getContactPause(contact) {
+    function getContactPause(contact, session = null) {
         const map = loadPauses();
         const t = now();
+        const s = trySessionDigits(session);
         let maxUntil = null;
-        for (const alias of contactAliases(contact)) {
-            const until = map.get(alias);
+        const consider = (until) => {
             if (until !== undefined && until > t && (maxUntil === null || until > maxUntil)) {
                 maxUntil = until;
+            }
+        };
+        for (const alias of contactAliases(contact, s)) {
+            if (s) {
+                consider(map.get(`${s}:${alias}`));
+                // Respect legacy unscoped pauses without leaking across other sessions
+                consider(map.get(alias));
+            } else {
+                consider(map.get(alias));
+                const suffix = `:${alias}`;
+                for (const [key, until] of map) {
+                    if (key.endsWith(suffix)) consider(until);
+                }
             }
         }
         return maxUntil;
     }
 
-    function isContactPaused(contact) {
-        return getContactPause(contact) !== null;
+    function isContactPaused(contact, session = null) {
+        return getContactPause(contact, session) !== null;
     }
 
     return {
@@ -400,6 +530,7 @@ function createBridgeState({
         getPhoneForLid,
         getLidForPhone,
         resolvePreferredJid,
+        contactAliases,
     };
 }
 

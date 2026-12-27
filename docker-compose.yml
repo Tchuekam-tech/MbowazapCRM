@@ -1,0 +1,59 @@
+name: mbowazap-crm
+
+services:
+  wacrm:
+    build:
+      context: ./wacrm
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_APP_LOCALE: ${NEXT_PUBLIC_APP_LOCALE:-en}
+    env_file:
+      - ./wacrm/.env.local
+    environment:
+      PORT: 3000
+      MBOWAZAP_BOT_URL: http://bot:8080
+    ports:
+      - '${WACRM_HOST_PORT:-3000}:3000'
+    depends_on:
+      bot:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  bot:
+    build:
+      context: ./antisnowflake-bot-main
+    env_file:
+      - ./antisnowflake-bot-main/.env
+    environment:
+      PORT: 8080
+      HOST: '::'
+      NODE_ENV: production
+      WACRM_URL: http://wacrm:3000
+    ports:
+      - '${BOT_HOST_PORT:-8080}:8080'
+    volumes:
+      - bot_data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8080/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  bot_data:

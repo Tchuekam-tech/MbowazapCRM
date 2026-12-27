@@ -17,6 +17,8 @@ const { normalizeBaseUrl } = require('./bridge/wacrmClient');
 const DEFAULT_MEMORY_CHECK_MS = 30_000;
 const DEFAULT_KEEPALIVE_MS = 4 * 60 * 1000; // 4 min — under Render/Railway idle windows
 const DEFAULT_CRON_TICK_MS = 60_000; // 1 min cadence for due drips & automations
+// Must exceed wacrm's /api/cron/tick maxDuration (60s) & Jarvis campaign budget (42s)
+const DEFAULT_CRON_TICK_TIMEOUT_MS = 65_000;
 
 function round1(n) {
     return Math.round(n * 10) / 10;
@@ -43,6 +45,7 @@ function createRuntimeMonitor({
     let lastKeepAliveOk = null;
     let lastCronTickAt = null;
     let lastCronTickOk = null;
+    let cronTickInFlight = false;
     let memorySheds = 0;
 
     function getEventLoopLagMs() {
@@ -101,11 +104,16 @@ function createRuntimeMonitor({
     }
 
     async function tickWacrmCron(baseUrl, cronSecret) {
+        if (cronTickInFlight) {
+            return false;
+        }
+        cronTickInFlight = true;
+        const timeoutMs = Math.max(5_000, Number(env.CRON_TICK_TIMEOUT_MS) || DEFAULT_CRON_TICK_TIMEOUT_MS);
         try {
             const res = await fetchImpl(`${baseUrl}/api/cron/tick`, {
                 method: 'GET',
                 headers: { 'x-cron-secret': cronSecret },
-                signal: AbortSignal.timeout(25_000),
+                signal: AbortSignal.timeout(timeoutMs),
             });
             lastCronTickAt = Date.now();
             lastCronTickOk = res.ok;
@@ -115,6 +123,8 @@ function createRuntimeMonitor({
             lastCronTickOk = false;
             log.warn(`[resilience] WACRM cron tick failed: ${err?.message || err}`);
             return false;
+        } finally {
+            cronTickInFlight = false;
         }
     }
 
@@ -194,6 +204,7 @@ function getRuntimeMonitor(opts) {
 }
 
 module.exports = {
+    DEFAULT_CRON_TICK_TIMEOUT_MS,
     createRuntimeMonitor,
     getRuntimeMonitor,
 };

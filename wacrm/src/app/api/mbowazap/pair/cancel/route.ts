@@ -35,10 +35,10 @@ export async function POST(req: NextRequest) {
           await createMbowazapClient(envResult.env).cancelPairing(
             config.mbowazap_session
               ? {
-                  method: 'code',
-                  phone: config.mbowazap_session,
-                  pairingRef,
-                }
+                method: 'code',
+                phone: config.mbowazap_session,
+                pairingRef,
+              }
               : { method: 'qr', pairingRef }
           );
         } catch (bridgeErr) {

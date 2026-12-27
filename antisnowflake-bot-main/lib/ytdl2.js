@@ -6,7 +6,12 @@
  * it under the terms of the MIT License.
  * 
 */
-const ytdl = require('@distube/ytdl-core');
+let ytdl;
+try {
+    ytdl = require('@distube/ytdl-core');
+} catch (_) {
+    ytdl = require('ytdl-core');
+}
 const readline = require('readline');
 const ffmpeg = require('fluent-ffmpeg')
 const NodeID3 = require('node-id3')

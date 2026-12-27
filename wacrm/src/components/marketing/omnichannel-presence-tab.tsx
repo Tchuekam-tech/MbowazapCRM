@@ -199,11 +199,10 @@ export function OmnichannelPresenceTab({
   }
 
   function injectCoupon(coupon: PromoCoupon) {
-    const snippet = ` Use code ${coupon.code} for ${
-      coupon.discount_type === 'percent'
-        ? `${coupon.discount_value}% OFF`
-        : `${formatCurrency(coupon.discount_value, coupon.currency)} OFF`
-    }!`;
+    const snippet = ` Use code ${coupon.code} for ${coupon.discount_type === 'percent'
+      ? `${coupon.discount_value}% OFF`
+      : `${formatCurrency(coupon.discount_value, coupon.currency)} OFF`
+      }!`;
     setPostText((prev) => `${prev}${snippet}`);
   }
 
@@ -539,17 +538,15 @@ export function OmnichannelPresenceTab({
           ].map((card) => (
             <div
               key={card.label}
-              className={`rounded-xl border p-4 ${
-                card.highlight
-                  ? 'border-primary/40 bg-primary/5'
-                  : 'border-border bg-card'
-              }`}
+              className={`rounded-xl border p-4 ${card.highlight
+                ? 'border-primary/40 bg-primary/5'
+                : 'border-border bg-card'
+                }`}
             >
               <p className="text-xs text-muted-foreground">{card.label}</p>
               <p
-                className={`mt-1 text-xl font-bold tabular-nums ${
-                  card.highlight ? 'text-primary' : 'text-foreground'
-                }`}
+                className={`mt-1 text-xl font-bold tabular-nums ${card.highlight ? 'text-primary' : 'text-foreground'
+                  }`}
               >
                 {card.value}
               </p>
@@ -602,11 +599,10 @@ export function OmnichannelPresenceTab({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-foreground">{act.title}</span>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                        act.impact === 'high'
-                          ? 'bg-orange-500/15 text-orange-400'
-                          : 'bg-primary/15 text-primary'
-                      }`}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${act.impact === 'high'
+                        ? 'bg-orange-500/15 text-orange-400'
+                        : 'bg-primary/15 text-primary'
+                        }`}
                     >
                       {act.impact}
                     </span>
@@ -730,11 +726,10 @@ export function OmnichannelPresenceTab({
                     key={ch.channelId}
                     type="button"
                     onClick={() => toggleChannel(ch.channelId)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                      active
-                        ? 'border-primary bg-primary/15 text-primary'
-                        : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
-                    }`}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${active
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                      }`}
                   >
                     {ch.name} ({ch.service})
                   </button>

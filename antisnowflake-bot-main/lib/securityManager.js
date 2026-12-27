@@ -91,44 +91,117 @@ function isStopRequested(text = '') {
     return false;
 }
 
-function loadOptOutSet() {
+function resolveSessionScope(sockOrSession) {
+    if (!sockOrSession) return null;
+    if (typeof sockOrSession === 'string') {
+        const digits = sockOrSession.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+        return /^\d{6,15}$/.test(digits) ? digits : null;
+    }
     try {
-        if (fs.existsSync(OPTOUT_FILE)) {
-            const list = JSON.parse(fs.readFileSync(OPTOUT_FILE, 'utf8'));
-            return new Set(Array.isArray(list) ? list : []);
+        const bridgeState = require('./bridge/state');
+        const key = bridgeState.sessionKeyForSocket(sockOrSession);
+        if (key && /^\d{6,15}$/.test(key)) return key;
+    } catch (_) {}
+    const fromUser = String(sockOrSession?.user?.id || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+    return /^\d{6,15}$/.test(fromUser) ? fromUser : null;
+}
+
+function loadOptOutStore(file = OPTOUT_FILE) {
+    const store = { bySession: new Map(), legacy: new Set() };
+    try {
+        if (fs.existsSync(file)) {
+            const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (Array.isArray(parsed)) {
+                for (const num of parsed) {
+                    if (typeof num === 'string' && num) store.legacy.add(num);
+                }
+            } else if (parsed && typeof parsed === 'object') {
+                if (Array.isArray(parsed.legacy)) {
+                    for (const num of parsed.legacy) {
+                        if (typeof num === 'string' && num) store.legacy.add(num);
+                    }
+                }
+                if (parsed.bySession && typeof parsed.bySession === 'object') {
+                    for (const [sess, list] of Object.entries(parsed.bySession)) {
+                        if (/^\d{6,15}$/.test(sess) && Array.isArray(list)) {
+                            store.bySession.set(sess, new Set(list.filter((v) => typeof v === 'string' && v)));
+                        }
+                    }
+                }
+            }
         }
     } catch (e) {
         console.error('[AntiSpam] Error reading optout file:', e.message);
     }
-    return new Set();
+    return store;
 }
 
-function saveOptOutSet(set) {
+function saveOptOutStore(store, file = OPTOUT_FILE) {
     try {
-        fs.writeFileSync(OPTOUT_FILE, JSON.stringify(Array.from(set), null, 2), 'utf8');
+        const bySessionObj = {};
+        for (const [sess, set] of store.bySession) {
+            if (set.size > 0) bySessionObj[sess] = Array.from(set);
+        }
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(
+            file,
+            JSON.stringify({ _v: 2, bySession: bySessionObj, legacy: Array.from(store.legacy) }, null, 2),
+            'utf8'
+        );
     } catch (e) {
         console.error('[AntiSpam] Error writing optout file:', e.message);
     }
 }
-
-let optOutContacts = loadOptOutSet();
 
 function extractDigitsFromJid(senderId) {
     if (typeof senderId !== 'string' || !senderId) return '';
     return senderId.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 }
 
-function isContactOptedOut(senderId) {
-    const clean = extractDigitsFromJid(senderId);
-    if (!clean) return false;
-    return optOutContacts.has(clean);
+function createOptOutManager(file = OPTOUT_FILE) {
+    const store = loadOptOutStore(file);
+    return {
+        isContactOptedOut(senderId, sockOrSession = null) {
+            const clean = extractDigitsFromJid(senderId);
+            if (!clean) return false;
+            const scope = resolveSessionScope(sockOrSession);
+            if (scope) {
+                const scopedSet = store.bySession.get(scope);
+                return Boolean(scopedSet && scopedSet.has(clean));
+            }
+            if (store.legacy.has(clean)) return true;
+            for (const set of store.bySession.values()) {
+                if (set.has(clean)) return true;
+            }
+            return false;
+        },
+        registerOptOut(senderId, sockOrSession = null) {
+            const clean = extractDigitsFromJid(senderId);
+            if (!clean) return;
+            const scope = resolveSessionScope(sockOrSession);
+            if (scope) {
+                let set = store.bySession.get(scope);
+                if (!set) {
+                    set = new Set();
+                    store.bySession.set(scope, set);
+                }
+                set.add(clean);
+            } else {
+                store.legacy.add(clean);
+            }
+            saveOptOutStore(store, file);
+        },
+    };
 }
 
-function registerOptOut(senderId) {
-    const clean = extractDigitsFromJid(senderId);
-    if (!clean) return;
-    optOutContacts.add(clean);
-    saveOptOutSet(optOutContacts);
+const defaultOptOutManager = createOptOutManager(OPTOUT_FILE);
+
+function isContactOptedOut(senderId, sockOrSession = null) {
+    return defaultOptOutManager.isContactOptedOut(senderId, sockOrSession);
+}
+
+function registerOptOut(senderId, sockOrSession = null) {
+    return defaultOptOutManager.registerOptOut(senderId, sockOrSession);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -189,15 +262,30 @@ function saveWarmupState(data) {
 
 let warmupState = loadWarmupState();
 
+function getWarmupBucket(scope) {
+    if (!scope) return warmupState;
+    if (!warmupState.bySession || typeof warmupState.bySession !== 'object') {
+        warmupState.bySession = {};
+    }
+    if (!warmupState.bySession[scope]) {
+        warmupState.bySession[scope] = {
+            sessionStartedAt: Date.now(),
+            dailyCounts: {},
+        };
+    }
+    return warmupState.bySession[scope];
+}
+
 /**
  * Returns allowed daily auto-reply limit based on account/session age
  */
-function getWarmupDailyLimit() {
-    const daysActive = Math.floor((Date.now() - (warmupState.sessionStartedAt || Date.now())) / (1000 * 60 * 60 * 24));
-    if (daysActive <= 3) return { daysActive, limit: 15 };
-    if (daysActive <= 7) return { daysActive, limit: 35 };
-    if (daysActive <= 14) return { daysActive, limit: 70 };
-    return { daysActive, limit: 200 }; // Standard mature limit
+function getWarmupDailyLimit(scope = null) {
+    const bucket = getWarmupBucket(scope);
+    const daysActive = Math.floor((Date.now() - (bucket.sessionStartedAt || Date.now())) / (1000 * 60 * 60 * 24));
+    if (daysActive <= 3) return { daysActive, limit: 15, bucket };
+    if (daysActive <= 7) return { daysActive, limit: 35, bucket };
+    if (daysActive <= 14) return { daysActive, limit: 70, bucket };
+    return { daysActive, limit: 200, bucket }; // Standard mature limit
 }
 
 // Helper to check if a sender is the owner
@@ -208,20 +296,21 @@ function isOwner(senderId, activeSettings) {
     return !!cleanedSender && cleanedSender === cleanedOwner;
 }
 
-function getOrInitContactState(senderId, now) {
-    if (!state.has(senderId)) {
+function getOrInitContactState(senderId, now, scope = null) {
+    const key = scope ? `${scope}:${senderId}` : senderId;
+    if (!state.has(key)) {
         if (state.size >= 2000) {
             const oldestKey = state.keys().next().value;
             if (oldestKey !== undefined) state.delete(oldestKey);
         }
-        state.set(senderId, {
+        state.set(key, {
             hourlyCount: 0,
             hourStart: now,
             unansweredCount: 0,
             blacklisted: false
         });
     }
-    return state.get(senderId);
+    return state.get(key);
 }
 
 /**
@@ -229,21 +318,22 @@ function getOrInitContactState(senderId, now) {
  */
 async function processSecurityCheck(sock, senderId, senderName, activeSettings, incomingText = '') {
     const now = Date.now();
+    const sessionScope = resolveSessionScope(sock);
 
     // Owner Bypass Check
     if (isOwner(senderId, activeSettings)) {
         return { allowed: true };
     }
 
-    // Check if contact already opted out
-    if (isContactOptedOut(senderId)) {
+    // Check if contact already opted out for this session
+    if (isContactOptedOut(senderId, sessionScope)) {
         console.log(chalk.yellow(`[AntiSpam] Silently ignoring message from opted-out contact ${senderId.split('@')[0]}`));
         return { allowed: false, reason: 'ALREADY_OPTED_OUT' };
     }
 
     // Check for explicit Opt-Out (STOP)
     if (isStopRequested(incomingText)) {
-        registerOptOut(senderId);
+        registerOptOut(senderId, sessionScope);
         console.log(chalk.bold(chalk.red(`[AntiSpam] 🛑 Contact ${senderId.split('@')[0]} requested STOP. Opted out permanently.`)));
         
         try {
@@ -306,10 +396,10 @@ async function processSecurityCheck(sock, senderId, senderName, activeSettings, 
         return { allowed: false, reason: 'HUMAN_TAKEOVER_REQUESTED', pauseAi: true };
     }
 
-    // Warmup Ramp Check
+    // Warmup Ramp Check (per session when available)
     const todayKey = new Date().toISOString().split('T')[0];
-    const { daysActive, limit: warmupLimit } = getWarmupDailyLimit();
-    const todayCount = (warmupState.dailyCounts[todayKey] || 0);
+    const { daysActive, limit: warmupLimit, bucket: warmupBucket } = getWarmupDailyLimit(sessionScope);
+    const todayCount = (warmupBucket.dailyCounts[todayKey] || 0);
 
     if (todayCount >= warmupLimit) {
         console.log(chalk.red(`[Warmup Ramp] ⚠️ Daily safety ceiling reached (${todayCount}/${warmupLimit} on Day ${daysActive}). Protecting account from suspension.`));
@@ -317,7 +407,7 @@ async function processSecurityCheck(sock, senderId, senderName, activeSettings, 
     }
 
     // Initialize in-memory state if not present
-    const contactState = getOrInitContactState(senderId, now);
+    const contactState = getOrInitContactState(senderId, now, sessionScope);
 
     // Rule 2 Check & Reset: If prospect messages us, lift any unanswered blacklist
     if (contactState.blacklisted) {
@@ -352,12 +442,14 @@ async function recordBotResponse(sock, senderId, senderName, activeSettings) {
         return;
     }
 
+    const sessionScope = resolveSessionScope(sock);
     // Increment warmup daily count
     const todayKey = new Date().toISOString().split('T')[0];
-    warmupState.dailyCounts[todayKey] = (warmupState.dailyCounts[todayKey] || 0) + 1;
+    const warmupBucket = getWarmupBucket(sessionScope);
+    warmupBucket.dailyCounts[todayKey] = (warmupBucket.dailyCounts[todayKey] || 0) + 1;
     saveWarmupState(warmupState);
 
-    const contactState = getOrInitContactState(senderId, Date.now());
+    const contactState = getOrInitContactState(senderId, Date.now(), sessionScope);
 
     if (Date.now() - contactState.hourStart > 3600000) {
         contactState.hourlyCount = 0;
@@ -395,6 +487,8 @@ module.exports = {
     recordBotResponse,
     acquireGlobalSendSlot,
     isContactOptedOut,
+    registerOptOut,
+    createOptOutManager,
     isStopRequested,
     isHumanRequested
 };

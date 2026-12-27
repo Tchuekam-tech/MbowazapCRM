@@ -144,7 +144,7 @@ export async function dispatchInboundToAiReply(
     let transport: WhatsAppTransport | null = null
     try {
       transport = await loadTransport(db, accountId)
-    } catch (_) {}
+    } catch {}
 
     // Meta's typing indicator rides on the inbound wamid (and marks it
     // read). MboWazap has no such call — its presence runs through
@@ -178,7 +178,7 @@ export async function dispatchInboundToAiReply(
           contact.phone?.replace(/[^0-9]/g, '') ??
           (contact.wa_lid ? `lid:${contact.wa_lid}` : undefined)
       }
-    } catch (_) {}
+    } catch {}
 
     let text: string | null = null
     let handoff = false

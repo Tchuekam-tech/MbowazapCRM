@@ -12,7 +12,11 @@
     "signingIn": "로그인 중...",
     "signIn": "로그인",
     "noAccount": "계정이 없으신가요?",
-    "createAccount": "계정 만들기"
+    "createAccount": "계정 만들기",
+    "authCallbackFailed": "로그인 링크가 만료되었거나 유효하지 않습니다. 다시 시도해 주세요.",
+    "authGenericError": "인증을 완료하지 못했습니다. 다시 시도해 주세요.",
+    "privacy": "개인정보 처리방침",
+    "terms": "이용약관"
   },
   "Sidebar": {
     "title": "MboWazap",
@@ -754,7 +758,8 @@
       "toastNotSignedIn": "로그인되어 있지 않습니다.",
       "toastNotLinked": "프로필이 계정에 연결되어 있지 않습니다.",
       "toastFailedDraft": "초안 저장 실패: {error}",
-      "toastDraftSaved": "초안이 저장되었습니다"
+      "toastDraftSaved": "초안이 저장되었습니다",
+      "toastScheduled": "브로드캐스트가 예약되었습니다"
     },
     "wizard": {
       "next": "다음",
@@ -863,7 +868,16 @@
         "estimatedReach": "예상 도달 수",
         "language": "언어",
         "confirmTitle": "브로드캐스트 확인",
-        "confirmDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 이 브로드캐스트를 보내려고 합니다. 이 작업은 되돌릴 수 없습니다."
+        "confirmDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 이 브로드캐스트를 보내려고 합니다. 이 작업은 되돌릴 수 없습니다.",
+        "deliveryTiming": "발송 시점",
+        "deliveryNow": "지금 발송",
+        "deliveryLater": "예약 발송",
+        "scheduleAtLabel": "발송 날짜 및 시간",
+        "scheduleFutureError": "현재보다 최소 1분 이후의 날짜와 시간을 선택하세요.",
+        "scheduleTimezoneHint": "브라우저 현지 시간 기준이며 스케줄러가 자동으로 발송합니다.",
+        "scheduleBroadcast": "브로드캐스트 예약",
+        "confirmScheduleTitle": "예약 브로드캐스트 확인",
+        "confirmScheduleDesc": "<b>{template}</b> 템플릿으로 <b>{count, number}</b>명의 연락처에 <b>{when}</b> 발송을 예약합니다."
       }
     }
   },
@@ -1692,7 +1706,8 @@
       "fields": "필드 & 태그",
       "deals": "딜 & 통화",
       "members": "팀원",
-      "api": "API 키"
+      "api": "API 키",
+      "webhooks": "웹훅"
     },
     "groups": {
       "account": "계정",
@@ -1759,7 +1774,10 @@
       "useMode": "{mode} 모드 사용",
       "active": "사용 중",
       "accentColor": "강조 색상",
-      "useTheme": "{name} 테마 사용"
+      "useTheme": "{name} 테마 사용",
+      "language": "언어",
+      "languageDescription": "이 브라우저에서 인터페이스 언어를 즉시 전환합니다.",
+      "languageUpdated": "언어가 {language}(으)로 변경되었습니다"
     },
     "security": {
       "title": "로그인 & 보안",
@@ -1908,11 +1926,46 @@
       "editDoc": "수정",
       "deleteDoc": "삭제",
       "loading": "불러오는 중…"
+    },
+    "webhooks": {
+      "title": "아웃바운드 웹훅",
+      "description": "<headerCode>X-Wacrm-Signature</headerCode>로 서명된 실시간 CRM 이벤트를 HTTPS 엔드포인트로 전송합니다.",
+      "addEndpoint": "엔드포인트 추가",
+      "emptyTitle": "구성된 웹훅 엔드포인트가 없습니다",
+      "emptyDesc": "메시지 수신, 상태 변경, 새 대화 생성 시 실시간 알림을 받을 HTTPS URL을 등록하세요.",
+      "statusActive": "활성",
+      "statusPaused": "일시중지",
+      "failuresBadge": "실패 {count, number}회",
+      "lastDelivery": "마지막 전송 {when}",
+      "neverDelivered": "아직 전송 기록 없음",
+      "pause": "일시중지",
+      "enable": "활성화",
+      "delete": "엔드포인트 삭제",
+      "dialogTitle": "웹훅 엔드포인트 추가",
+      "dialogDesc": "HTTPS URL을 입력하고 구독할 이벤트를 선택하세요. 서명 비밀 키는 한 번만 표시됩니다.",
+      "urlLabel": "엔드포인트 URL (HTTPS)",
+      "eventsLabel": "구독 이벤트",
+      "cancel": "취소",
+      "createSubmit": "엔드포인트 생성",
+      "secretTitle": "서명 비밀 키 저장",
+      "secretDesc": "수신 요청의 X-Wacrm-Signature 헤더를 검증하려면 지금 이 비밀 키를 복사하세요. 다시 표시되지 않습니다.",
+      "done": "완료",
+      "loadFailed": "웹훅을 불러오지 못했습니다",
+      "createFailed": "웹훅 엔드포인트 생성 실패",
+      "createSuccess": "웹훅 엔드포인트가 생성되었습니다",
+      "updateFailed": "웹훅 엔드포인트 업데이트 실패",
+      "enabledSuccess": "웹훅 엔드포인트가 활성화되었습니다",
+      "pausedSuccess": "웹훅 엔드포인트가 일시중지되었습니다",
+      "deleteFailed": "웹훅 엔드포인트 삭제 실패",
+      "deleteSuccess": "웹훅 엔드포인트가 삭제되었습니다",
+      "secretCopied": "서명 비밀 키가 복사되었습니다",
+      "copyFailed": "클립보드 복사 실패",
+      "networkError": "네트워크 오류가 발생했습니다. 다시 시도해 주세요."
     }
   },
   "SignupPage": {
     "passwordsMismatch": "비밀번호가 일치하지 않습니다",
-    "passwordTooShort": "비밀번호는 6자 이상이어야 합니다",
+    "passwordTooShort": "비밀번호는 8자 이상이어야 합니다",
     "checkEmailTitle": "이메일을 확인하세요",
     "checkEmailDesc": "<strong>{email}</strong>로 확인 링크를 보냈습니다. 받은 편지함에서 링크를 클릭해 계정을 인증하세요.",
     "backToSignIn": "로그인으로 돌아가기",
@@ -1925,7 +1978,7 @@
     "emailLabel": "이메일",
     "emailPlaceholder": "you@example.com",
     "passwordLabel": "비밀번호",
-    "passwordPlaceholder": "6자 이상",
+    "passwordPlaceholder": "8자 이상 입력",
     "confirmPasswordLabel": "비밀번호 확인",
     "confirmPasswordPlaceholder": "비밀번호를 다시 입력하세요",
     "creating": "계정 만드는 중...",
@@ -2109,5 +2162,23 @@
     "sheetSettings": "설정",
     "sheetSettingsSub": "워크스페이스 및 WA",
     "sheetAllMenu": "전체 메뉴"
+  },
+  "ResetPasswordPage": {
+    "title": "새 비밀번호 설정",
+    "desc": "MboWazap 계정에 사용할 안전한 비밀번호(8자 이상)를 입력하세요.",
+    "newPasswordLabel": "새 비밀번호",
+    "confirmPasswordLabel": "새 비밀번호 확인",
+    "submit": "비밀번호 변경",
+    "updating": "변경 중…",
+    "backToSignIn": "로그인으로 돌아가기",
+    "passwordTooShort": "비밀번호는 8자 이상이어야 합니다.",
+    "passwordsMismatch": "비밀번호가 일치하지 않습니다.",
+    "doneTitle": "비밀번호가 변경되었습니다",
+    "doneDesc": "비밀번호가 업데이트되었습니다. 대시보드로 이동합니다…",
+    "continueDashboard": "대시보드로 이동",
+    "verifyingLink": "재설정 링크 확인 중…",
+    "invalidLinkTitle": "링크가 만료되었거나 유효하지 않음",
+    "invalidLinkDesc": "이 비밀번호 재설정 링크는 더 이상 유효하지 않습니다. 새 링크를 요청해 주세요.",
+    "requestNewLink": "새 재설정 링크 요청"
   }
 }

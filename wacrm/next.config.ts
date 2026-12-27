@@ -4,21 +4,20 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 /**
- * Baseline security headers applied to every response.
+ * Enforced baseline security headers applied to every response.
  *
- * CSP ships as `Content-Security-Policy-Report-Only` so the browser
- * surfaces violations in the console without blocking anything — once
- * we have confidence nothing legit trips it (two deploys, a pass on
- * every route), flip the key to `Content-Security-Policy` to enforce.
- *
- * The rest of the headers are straight blocks, safe to enforce today:
  *   - HSTS: only meaningful on HTTPS (no-op on http://localhost).
  *   - X-Content-Type-Options / X-Frame-Options / Referrer-Policy:
  *     baseline OWASP hardening, no behavioural cost.
- *   - Permissions-Policy: we don't use camera / microphone / etc, so
- *     deny them. A supply-chain compromise or a forgotten plugin
- *     can't silently opt back in.
+ *   - Permissions-Policy: microphone allowed for same-origin voice-note
+ *     recording; camera / geolocation / payment / usb denied.
+ *   - Content-Security-Policy: enforced across all routes. Allows
+ *     `'wasm-unsafe-eval'` + `worker-src 'self' blob:` for the
+ *     opus-recorder voice-note encoder worker, and restricts
+ *     `'unsafe-eval'` to development mode only.
  */
+const IS_DEV = process.env.NODE_ENV !== "production";
+
 const SECURITY_HEADERS = [
   {
     key: "Strict-Transport-Security",
@@ -36,14 +35,16 @@ const SECURITY_HEADERS = [
     value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
   },
   {
-    key: "Content-Security-Policy-Report-Only",
+    key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      // Next.js needs 'unsafe-inline' for its inline hydration script
-      // and 'unsafe-eval' in dev + some production optimisations.
-      // Nonce-based CSP is a later project.
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-      // Tailwind + inline style attributes on lots of components.
+      // Next.js needs 'unsafe-inline' for hydration scripts; opus-recorder
+      // needs 'wasm-unsafe-eval' for its Ogg/Opus WASM encoder.
+      // 'unsafe-eval' is permitted only in development for Turbopack/HMR.
+      IS_DEV
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
+        : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+      // Tailwind + inline style attributes on components.
       "style-src 'self' 'unsafe-inline'",
       // Supabase public-bucket avatars, contact avatars (arbitrary
       // https URLs paste-able from the UI), OG images, data URLs for
@@ -52,6 +53,8 @@ const SECURITY_HEADERS = [
       // Outbound media previews (blob: from MediaRecorder + file picker)
       // and Supabase public-bucket audio/video the inbox renders.
       "media-src 'self' blob: https://*.supabase.co",
+      // Voice-note encoder Web Worker (public/opus/encoderWorker.min.js)
+      "worker-src 'self' blob:",
       "font-src 'self' data:",
       // Supabase REST + realtime (WSS). All Meta API calls happen
       // server-side, so graph.facebook.com does not belong here.

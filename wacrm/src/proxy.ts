@@ -1,11 +1,11 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
-  // Explicitly bypass session middleware for health checks, public
-  // Click-to-WhatsApp growth links (/go/*), cron endpoints (protected
-  // by x-cron-secret), and MboWazap bot-to-CRM HMAC endpoints.
+  // Explicitly bypass session proxy for health checks, public
+  // Click-to-WhatsApp growth links (/go/*), legal/SEO routes, cron endpoints
+  // (protected by x-cron-secret), and MboWazap bot-to-CRM HMAC endpoints.
   if (
     pathname === '/api/health' ||
     pathname === '/api/mbowazap/events' ||
@@ -15,8 +15,14 @@ export async function middleware(request: NextRequest) {
     pathname === '/icon' ||
     pathname === '/apple-icon' ||
     pathname === '/manifest.webmanifest' ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml' ||
+    pathname === '/privacy' ||
+    pathname === '/terms' ||
+    pathname === '/data-deletion' ||
     pathname === '/api/cron/tick' ||
     pathname === '/api/marketing/sequences/cron' ||
+    pathname === '/api/whatsapp/broadcast/cron' ||
     pathname === '/api/automations/cron' ||
     pathname === '/api/flows/cron'
   ) {
@@ -48,14 +54,9 @@ export async function middleware(request: NextRequest) {
 
   // getUser() transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto
-  // `supabaseResponse` via setAll() above. Any response we return in
-  // place of `supabaseResponse` (every redirect / JSON branch below)
-  // is a fresh object that does NOT carry those Set-Cookie headers, so
-  // the rotated token never reaches the browser. The next request then
-  // replays the old, now-consumed refresh token, the refresh fails, and
-  // the session wedges — the user gets a broken reload after idling and
-  // can only recover by manually clearing cookies (issue #288). Copy the
-  // refreshed cookies onto whatever response we hand back to fix that.
+  // `supabaseResponse` via setAll() above. Copy the refreshed cookies onto
+  // whatever redirect/JSON response we return so the browser never replays
+  // a consumed refresh token (issue #288).
   const withRefreshedCookies = <T extends NextResponse>(response: T): T => {
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       response.cookies.set(cookie)
@@ -65,11 +66,6 @@ export async function middleware(request: NextRequest) {
   }
 
   // Auth pages - redirect to dashboard if already logged in.
-  // Exception: when an invite token is in the query string we
-  // send the already-signed-in user to /join/<token> instead so
-  // they can accept the invitation in one click. Without this,
-  // a forwarded invite link to someone who's already signed in
-  // would silently drop them on /dashboard.
   if (user && (
     request.nextUrl.pathname === '/login' ||
     request.nextUrl.pathname === '/signup' ||
@@ -134,8 +130,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // api/health, api/mbowazap/events, api/mbowazap/media, /go/* growth
-    // redirects, PWA icons, and cron endpoints are excluded for zero-overhead latency.
-    '/((?!_next/static|_next/image|favicon.ico|icon|apple-icon|manifest\\.webmanifest|pwa-icon/|api/health|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|privacy|terms|data-deletion|pwa-icon/|api/health|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/whatsapp/broadcast/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }

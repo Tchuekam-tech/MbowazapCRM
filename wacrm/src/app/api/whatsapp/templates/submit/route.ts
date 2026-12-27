@@ -37,9 +37,8 @@ function buildUpsertRow(
     // of migration 017. Without this an INSERT throws on the
     // not-null constraint.
     account_id: accountId,
-    // Original author — kept as audit only. The unique index is
-    // still on (user_id, name, language) — see the upsert helper
-    // for the cross-teammate dedup follow-up.
+    // Original author — kept as audit only. Uniqueness is scoped to
+    // (account_id, name, language) via migration 055.
     user_id: userId,
     name: payload.name,
     category: payload.category,
@@ -57,7 +56,7 @@ function buildUpsertRow(
     submission_error: extras.submissionError,
     // Clear stale rejection_reason whenever we re-submit; the
     // webhook will set it again if Meta still rejects.
-    rejection_reason: extras.submissionError ? null : null,
+    rejection_reason: null,
     last_submitted_at: new Date().toISOString(),
   }
 }
@@ -66,14 +65,37 @@ async function upsertTemplateRow(
   supabase: SupabaseClient,
   row: ReturnType<typeof buildUpsertRow>,
 ) {
-  // TODO(account-sharing): conflict target is still scoped to
-  // user_id. Once a follow-up migration drops the legacy unique
-  // index on (user_id, name, language) and adds (account_id,
-  // name, language), switch `onConflict` here so two teammates
-  // can't shadow each other's same-named template.
+  // Account-scoped upsert on (account_id, name, language) so teammates on a
+  // shared workspace never shadow each other's templates. Look up existing row
+  // first and update by id when present so this works seamlessly both before
+  // and after migration 055 drops the legacy (user_id, name, language) index.
+  const { data: existing, error: lookupErr } = await supabase
+    .from('message_templates')
+    .select('id')
+    .eq('account_id', row.account_id)
+    .eq('name', row.name)
+    .eq('language', row.language)
+    .maybeSingle()
+
+  if (lookupErr) {
+    return { data: null, error: lookupErr }
+  }
+
+  if (existing?.id) {
+    return supabase
+      .from('message_templates')
+      .update({
+        ...row,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existing.id)
+      .select()
+      .single()
+  }
+
   return supabase
     .from('message_templates')
-    .upsert(row, { onConflict: 'user_id,name,language' })
+    .insert(row)
     .select()
     .single()
 }

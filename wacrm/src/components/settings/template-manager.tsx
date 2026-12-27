@@ -317,9 +317,9 @@ export function TemplateManager() {
       }
       toast.success(
         t('toastSyncCount', { total: data.total }) +
-          (data.inserted || data.updated
-            ? t('toastSyncDetails', { inserted: data.inserted, updated: data.updated })
-            : ''),
+        (data.inserted || data.updated
+          ? t('toastSyncDetails', { inserted: data.inserted, updated: data.updated })
+          : ''),
       );
       if (Array.isArray(data.errors) && data.errors.length > 0) {
         const preview = data.errors.slice(0, 3).map(
@@ -575,13 +575,12 @@ export function TemplateManager() {
                       )}
                       {template.quality_score && (
                         <span
-                          className={`text-[10px] uppercase font-medium ${
-                            template.quality_score === 'GREEN'
-                              ? 'text-emerald-400'
-                              : template.quality_score === 'YELLOW'
-                                ? 'text-yellow-400'
-                                : 'text-red-400'
-                          }`}
+                          className={`text-[10px] uppercase font-medium ${template.quality_score === 'GREEN'
+                            ? 'text-emerald-400'
+                            : template.quality_score === 'YELLOW'
+                              ? 'text-yellow-400'
+                              : 'text-red-400'
+                            }`}
                           title={t('qualityScoreTitle')}
                         >
                           {template.quality_score}

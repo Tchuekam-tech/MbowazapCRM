@@ -57,35 +57,43 @@ function SignupPageInner() {
       return;
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       setError(t("passwordTooShort"));
       return;
     }
 
     setLoading(true);
 
-    // If we have an invite token, point Supabase's verification
-    // email back at the join page so the user can accept after
-    // verifying. Without a token, Supabase uses its default
-    // redirect (the app root).
-    const emailRedirectTo = inviteToken
-      ? `${window.location.origin}/join/${encodeURIComponent(inviteToken)}`
-      : undefined;
+    // Route email verification callbacks through `/auth/callback` so PKCE
+    // `?code=` exchanges succeed cleanly before redirecting to the invite
+    // redemption page or dashboard.
+    const nextPath = inviteToken
+      ? `/join/${encodeURIComponent(inviteToken)}`
+      : "/dashboard";
+    const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
 
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           full_name: fullName,
         },
-        ...(emailRedirectTo ? { emailRedirectTo } : {}),
+        emailRedirectTo,
       },
     });
 
     if (error) {
       setError(error.message);
       setLoading(false);
+      return;
+    }
+
+    // If Supabase issued an immediate session (e.g. email confirmation
+    // disabled on this deployment), sign the user straight in instead of
+    // leaving them on the "Check your email" screen.
+    if (data.session) {
+      window.location.href = nextPath;
       return;
     }
 
@@ -174,6 +182,7 @@ function SignupPageInner() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
+                autoComplete="name"
                 className="h-10"
               />
             </div>
@@ -189,6 +198,7 @@ function SignupPageInner() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="h-10"
               />
             </div>
@@ -204,6 +214,8 @@ function SignupPageInner() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                minLength={8}
+                autoComplete="new-password"
                 className="h-10"
               />
             </div>
@@ -219,6 +231,8 @@ function SignupPageInner() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
+                minLength={8}
+                autoComplete="new-password"
                 className="h-10"
               />
             </div>

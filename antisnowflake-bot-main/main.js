@@ -343,10 +343,10 @@ async function handleMessages(sock, messageUpdate, printLog) {
                 const phoneJid = candidates.find(j => String(j).endsWith('@s.whatsapp.net'));
                 const lidJid = candidates.find(j => String(j).endsWith('@lid'));
                 if (lidJid && phoneJid) {
-                    bridgeState.registerLidPhoneMapping(lidJid, phoneJid, { selfPhone, selfLid });
+                    bridgeState.registerLidPhoneMapping(lidJid, phoneJid, { selfPhone, selfLid, session: selfPhone });
                 }
             }
-            chatId = bridgeState.resolvePreferredJid(rawChatId);
+            chatId = bridgeState.resolvePreferredJid(rawChatId, selfPhone);
         } else {
             chatId = rawChatId;
         }

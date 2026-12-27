@@ -12,7 +12,11 @@
     "signingIn": "Iniciando sesión...",
     "signIn": "Iniciar sesión",
     "noAccount": "¿No tienes una cuenta?",
-    "createAccount": "Crear cuenta"
+    "createAccount": "Crear cuenta",
+    "authCallbackFailed": "El enlace de acceso expiró o no es válido. Inténtalo de nuevo.",
+    "authGenericError": "No se pudo completar la autenticación. Inténtalo de nuevo.",
+    "privacy": "Privacidad",
+    "terms": "Términos"
   },
   "Sidebar": {
     "title": "MboWazap",
@@ -754,7 +758,8 @@
       "toastNotSignedIn": "No has iniciado sesión.",
       "toastNotLinked": "Tu perfil no está vinculado a una cuenta.",
       "toastFailedDraft": "Error al guardar el borrador: {error}",
-      "toastDraftSaved": "Borrador guardado"
+      "toastDraftSaved": "Borrador guardado",
+      "toastScheduled": "Difusión programada correctamente"
     },
     "wizard": {
       "next": "Siguiente",
@@ -863,7 +868,16 @@
         "estimatedReach": "Alcance estimado",
         "language": "Idioma",
         "confirmTitle": "Confirmar difusión",
-        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer."
+        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer.",
+        "deliveryTiming": "Programación de envío",
+        "deliveryNow": "Enviar ahora",
+        "deliveryLater": "Programar envío",
+        "scheduleAtLabel": "Fecha y hora de envío",
+        "scheduleFutureError": "Elige una fecha y hora al menos 1 minuto en el futuro.",
+        "scheduleTimezoneHint": "Usa la hora local de tu navegador. Se enviará automáticamente.",
+        "scheduleBroadcast": "Programar difusión",
+        "confirmScheduleTitle": "Confirmar difusión programada",
+        "confirmScheduleDesc": "Vas a programar esta difusión para <b>{when}</b> a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} usando la plantilla <b>{template}</b>."
       }
     }
   },
@@ -1692,7 +1706,8 @@
       "fields": "Campos y etiquetas",
       "deals": "Negocios y moneda",
       "members": "Miembros del equipo",
-      "api": "Claves de API"
+      "api": "Claves de API",
+      "webhooks": "Webhooks"
     },
     "groups": {
       "account": "Cuenta",
@@ -1759,7 +1774,10 @@
       "useMode": "Usar el modo {mode}",
       "active": "Activo",
       "accentColor": "Color de acento",
-      "useTheme": "Usar el tema {name}"
+      "useTheme": "Usar el tema {name}",
+      "language": "Idioma",
+      "languageDescription": "Cambia el idioma de la interfaz al instante en este navegador.",
+      "languageUpdated": "Idioma cambiado a {language}"
     },
     "security": {
       "title": "Acceso y seguridad",
@@ -1908,11 +1926,46 @@
       "editDoc": "Editar",
       "deleteDoc": "Eliminar",
       "loading": "Cargando…"
+    },
+    "webhooks": {
+      "title": "Webhooks salientes",
+      "description": "Envía eventos del CRM en tiempo real a tus endpoints HTTPS, firmados con <headerCode>X-Wacrm-Signature</headerCode>.",
+      "addEndpoint": "Agregar endpoint",
+      "emptyTitle": "No hay endpoints de webhook configurados",
+      "emptyDesc": "Registra una URL HTTPS para recibir notificaciones en tiempo real cuando lleguen mensajes, cambien estados o se abran conversaciones.",
+      "statusActive": "Activo",
+      "statusPaused": "Pausado",
+      "failuresBadge": "{count, number} {count, plural, =1 {fallo} other {fallos}}",
+      "lastDelivery": "Última entrega {when}",
+      "neverDelivered": "Sin entregas registradas aún",
+      "pause": "Pausar",
+      "enable": "Activar",
+      "delete": "Eliminar endpoint",
+      "dialogTitle": "Agregar endpoint de webhook",
+      "dialogDesc": "Ingresa una URL HTTPS y selecciona los eventos. Se generará un secreto de firma que se mostrará una sola vez.",
+      "urlLabel": "URL del endpoint (HTTPS)",
+      "eventsLabel": "Eventos suscritos",
+      "cancel": "Cancelar",
+      "createSubmit": "Crear endpoint",
+      "secretTitle": "Guarda tu secreto de firma",
+      "secretDesc": "Copia este secreto ahora para verificar el encabezado X-Wacrm-Signature en cada entrega. No volverá a mostrarse.",
+      "done": "Listo",
+      "loadFailed": "No se pudieron cargar los webhooks",
+      "createFailed": "No se pudo crear el endpoint de webhook",
+      "createSuccess": "Endpoint de webhook creado",
+      "updateFailed": "No se pudo actualizar el endpoint de webhook",
+      "enabledSuccess": "Endpoint de webhook activado",
+      "pausedSuccess": "Endpoint de webhook pausado",
+      "deleteFailed": "No se pudo eliminar el endpoint de webhook",
+      "deleteSuccess": "Endpoint de webhook eliminado",
+      "secretCopied": "Secreto de firma copiado",
+      "copyFailed": "No se pudo copiar al portapapeles",
+      "networkError": "Error de red. Inténtalo de nuevo."
     }
   },
   "SignupPage": {
     "passwordsMismatch": "Las contraseñas no coinciden",
-    "passwordTooShort": "La contraseña debe tener al menos 6 caracteres",
+    "passwordTooShort": "La contraseña debe tener al menos 8 caracteres",
     "checkEmailTitle": "Revisa tu correo",
     "checkEmailDesc": "Enviamos un enlace de confirmación a <strong>{email}</strong>. Revisa tu bandeja de entrada y haz clic en el enlace para verificar tu cuenta.",
     "backToSignIn": "Volver a iniciar sesión",
@@ -1925,7 +1978,7 @@
     "emailLabel": "Correo electrónico",
     "emailPlaceholder": "you@example.com",
     "passwordLabel": "Contraseña",
-    "passwordPlaceholder": "Al menos 6 caracteres",
+    "passwordPlaceholder": "Al menos 8 caracteres",
     "confirmPasswordLabel": "Confirmar contraseña",
     "confirmPasswordPlaceholder": "Repite tu contraseña",
     "creating": "Creando cuenta...",
@@ -2109,5 +2162,23 @@
     "sheetSettings": "Ajustes",
     "sheetSettingsSub": "Cuenta y WA",
     "sheetAllMenu": "Todas las páginas"
+  },
+  "ResetPasswordPage": {
+    "title": "Establecer nueva contraseña",
+    "desc": "Elige una contraseña segura (al menos 8 caracteres) para tu cuenta de MboWazap.",
+    "newPasswordLabel": "Nueva contraseña",
+    "confirmPasswordLabel": "Confirmar nueva contraseña",
+    "submit": "Actualizar contraseña",
+    "updating": "Actualizando…",
+    "backToSignIn": "Volver al inicio de sesión",
+    "passwordTooShort": "La contraseña debe tener al menos 8 caracteres.",
+    "passwordsMismatch": "Las contraseñas no coinciden.",
+    "doneTitle": "Contraseña actualizada",
+    "doneDesc": "Tu contraseña se actualizó. Redirigiendo a tu panel…",
+    "continueDashboard": "Ir al panel",
+    "verifyingLink": "Verificando enlace de restablecimiento…",
+    "invalidLinkTitle": "Enlace expirado o no válido",
+    "invalidLinkDesc": "Este enlace de restablecimiento ya no es válido. Solicita uno nuevo para continuar.",
+    "requestNewLink": "Solicitar nuevo enlace"
   }
 }

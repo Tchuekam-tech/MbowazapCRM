@@ -39,6 +39,10 @@ Apply the latest migrations in Supabase SQL Editor:
 - `wacrm/supabase/migrations/050_performance_hardening_and_indexes.sql` (adds composite performance indexes and fast single-roundtrip dashboard RPCs)
 - `wacrm/supabase/migrations/051_buffer_omnichannel.sql` (adds encrypted Buffer API integration, synced social channels/posts, and Omnichannel Digital Presence Analytics)
 - `wacrm/supabase/migrations/052_autonomous_jarvis_and_knowledge_hub.sql` (adds 24/7 Autonomous Jarvis Employee, Company DNA profile, multi-source Knowledge Hub with website crawler & doc uploads, and human typing simulation controls)
+- `wacrm/supabase/migrations/053_production_hardening.sql` (locks down `record_growth_link_click`, hardens dashboard RPC `search_path`/grants, adds `contacts.growth_link_id` FK, drops duplicate indexes — bundled with 047–053 in `wacrm/supabase/APPLY_TO_PRODUCTION_047_TO_053.sql`)
+- `wacrm/supabase/migrations/054_jarvis_outreach_campaigns.sql` (adds `jarvis_campaigns` and `jarvis_campaign_recipients` tables — also in `wacrm/supabase/APPLY_TO_PRODUCTION_054.sql`)
+- `wacrm/supabase/migrations/055_section2_templates_broadcasts_rpc.sql` (switches `message_templates` uniqueness to `(account_id, name, language)`, adds scheduled broadcast sweep index, and adds `get_response_time_summary_fast` RPC — also in `wacrm/supabase/APPLY_TO_PRODUCTION_055.sql`)
+- `wacrm/supabase/migrations/056_security_advisor_hardening.sql` (pins `search_path` on helper/trigger functions and revokes `PUBLIC`/`anon`/`authenticated` EXECUTE on internal `SECURITY DEFINER` RPCs)
 
 ## 3. Always-Up & Ultra-Fast Server Hardening
 

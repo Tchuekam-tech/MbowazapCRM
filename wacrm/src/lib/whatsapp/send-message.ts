@@ -32,7 +32,6 @@ import {
   interactivePayloadPreviewText,
   type InteractiveMessagePayload,
 } from '@/lib/whatsapp/interactive';
-import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { takeoverConversation } from '@/lib/ai/reply-control';
 import {
   phoneVariants,

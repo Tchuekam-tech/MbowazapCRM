@@ -1,15 +1,22 @@
 const yts = require('yt-search');
-const ytdl = require('@distube/ytdl-core');
+let ytdl;
+try {
+    ytdl = require('@distube/ytdl-core');
+} catch (_) {
+    ytdl = require('ytdl-core');
+}
 const ffmpeg = require('fluent-ffmpeg');
-const ffmpegPath = require('ffmpeg-static');
+try {
+    const ffmpegPath = require('ffmpeg-static');
+    if (ffmpegPath) ffmpeg.setFfmpegPath(ffmpegPath);
+} catch (_) {
+    // Fall back to system ffmpeg on PATH (installed in Dockerfile)
+}
 const fs = require('fs');
 const path = require('path');
 
-ffmpeg.setFfmpegPath(ffmpegPath);
-
-// Create agent for bypassing YouTube 410 errors
-const { createAgent } = require('@distube/ytdl-core');
-const agent = createAgent();
+// Create agent for bypassing YouTube 410 errors when @distube/ytdl-core is installed
+const agent = typeof ytdl.createAgent === 'function' ? ytdl.createAgent() : undefined;
 
 async function songCommand(sock, chatId, message) {
     try {

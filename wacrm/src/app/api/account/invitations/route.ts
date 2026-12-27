@@ -128,10 +128,10 @@ function getBaseUrl(request: Request): string {
     );
   } else {
     console.warn(
-      "[POST /api/account/invitations] could not derive base URL from request; falling back to marketing domain",
+      "[POST /api/account/invitations] could not derive base URL from request; falling back to localhost",
     );
   }
-  return "https://wacrm.tech";
+  return "http://localhost:3000";
 }
 
 const MAX_LABEL_LEN = 80;

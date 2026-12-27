@@ -10,6 +10,33 @@ const axios = require('axios');
 const bridgeState = require('./bridge/state');
 const { getReporter, extractChatRef } = require('./bridge/reporter');
 
+/** Resolve validated session phone digits for a Baileys socket or raw session id. */
+function resolveSessionScope(sockOrSession) {
+    if (!sockOrSession) return null;
+    if (typeof sockOrSession === 'string') {
+        const clean = sockOrSession.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+        return /^\d{6,15}$/.test(clean) ? clean : null;
+    }
+    const fromState = bridgeState.sessionKeyForSocket(sockOrSession);
+    if (fromState && /^\d{6,15}$/.test(fromState)) return fromState;
+    const fromUser = String(sockOrSession?.user?.id || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+    return /^\d{6,15}$/.test(fromUser) ? fromUser : null;
+}
+
+/** Validate real image magic bytes (JPEG, PNG, GIF, WebP) so Git LFS pointers or corrupt files are never sent. */
+function isValidImageBuffer(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+    // GIF: GIF87a / GIF89a
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+    // WebP: RIFF....WEBP
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+    return false;
+}
+
 /**
  * wacrm bridge gate: Davila stays silent when wacrm switched her off for
  * this paired number (wacrm is the brain) or paused her for this contact
@@ -17,7 +44,8 @@ const { getReporter, extractChatRef } = require('./bridge/reporter');
  */
 function isDavilaAllowed(sock, senderId) {
     if (!bridgeState.isDavilaEnabledForSocket(sock)) return false;
-    return !bridgeState.isContactPaused(bridgeState.contactKeyFromJid(senderId));
+    const session = resolveSessionScope(sock);
+    return !bridgeState.isContactPaused(bridgeState.contactKeyFromJid(senderId), session);
 }
 
 async function safePresence(sock, presence, chatId) {
@@ -317,8 +345,25 @@ function getDoualaHour() {
     return new Date().getUTCHours() + 1 >= 24 ? (new Date().getUTCHours() + 1) % 24 : new Date().getUTCHours() + 1;
 }
 
-// Helper to load persistent memory for a specific contact from disk
-async function loadContactMemory(senderId) {
+function getMemoryPaths(senderId, session = null, baseMemoryDir = path.join(__dirname, '../data/memory')) {
+    const contactNumber = safeContactFilename(senderId);
+    const scope = resolveSessionScope(session);
+    const ownerDigits = String(settings.ownerNumber || '').replace(/[^0-9]/g, '');
+    const legacyPath = path.join(baseMemoryDir, `${contactNumber}.json`);
+    if (scope) {
+        const scopedDir = path.join(baseMemoryDir, scope);
+        return {
+            dir: scopedDir,
+            primaryPath: path.join(scopedDir, `${contactNumber}.json`),
+            // Only the original single-tenant owner inherits legacy root memory files
+            fallbackPath: ownerDigits && scope === ownerDigits ? legacyPath : null,
+        };
+    }
+    return { dir: baseMemoryDir, primaryPath: legacyPath, fallbackPath: null };
+}
+
+// Helper to load persistent memory for a specific contact from disk (tenant-scoped by session)
+async function loadContactMemory(senderId, session = null, baseMemoryDir = path.join(__dirname, '../data/memory')) {
     let memory = {
         jid: senderId,
         name: "",
@@ -334,16 +379,17 @@ async function loadContactMemory(senderId) {
         history: []
     };
 
-    const contactNumber = safeContactFilename(senderId);
-    const MEMORY_DIR = path.join(__dirname, '../data/memory');
-    if (!fs.existsSync(MEMORY_DIR)) {
-        fs.mkdirSync(MEMORY_DIR, { recursive: true });
+    const { dir, primaryPath, fallbackPath } = getMemoryPaths(senderId, session, baseMemoryDir);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
     }
-    const contactMemoryPath = path.join(MEMORY_DIR, `${contactNumber}.json`);
+    const readPath = fs.existsSync(primaryPath)
+        ? primaryPath
+        : (fallbackPath && fs.existsSync(fallbackPath) ? fallbackPath : null);
 
     try {
-        if (fs.existsSync(contactMemoryPath)) {
-            const fileData = JSON.parse(fs.readFileSync(contactMemoryPath, 'utf8'));
+        if (readPath) {
+            const fileData = JSON.parse(fs.readFileSync(readPath, 'utf8'));
             memory = { ...memory, ...fileData };
         }
     } catch (err) {
@@ -352,23 +398,21 @@ async function loadContactMemory(senderId) {
     return memory;
 }
 
-// Helper to save persistent memory for a specific contact to disk
-async function saveContactMemory(senderId, memory) {
+// Helper to save persistent memory for a specific contact to disk (tenant-scoped by session)
+async function saveContactMemory(senderId, memory, session = null, baseMemoryDir = path.join(__dirname, '../data/memory')) {
     memory.lastSeen = Date.now();
     // strictly enforce last 20 messages limit
     if (memory.history.length > 20) {
         memory.history = memory.history.slice(-20);
     }
 
-    const contactNumber = safeContactFilename(senderId);
-    const MEMORY_DIR = path.join(__dirname, '../data/memory');
-    if (!fs.existsSync(MEMORY_DIR)) {
-        fs.mkdirSync(MEMORY_DIR, { recursive: true });
+    const { dir, primaryPath } = getMemoryPaths(senderId, session, baseMemoryDir);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
     }
-    const contactMemoryPath = path.join(MEMORY_DIR, `${contactNumber}.json`);
 
     try {
-        fs.writeFileSync(contactMemoryPath, JSON.stringify(memory, null, 2), 'utf8');
+        fs.writeFileSync(primaryPath, JSON.stringify(memory, null, 2), 'utf8');
     } catch (err) {
         console.error(`[Memory] Failed to save memory for ${senderId}:`, err.message);
     }
@@ -496,7 +540,9 @@ async function handleAutoReply(sock, chatId, senderId, message, settingsParam) {
     // Skip empty messages (unless there is media to process) or bot commands
     if ((!userMessage && !hasAudio && !hasImage) || (userMessage && userMessage.startsWith('.'))) return;
 
-    // Daily auto-reply cap per sender (evict previous days to prevent unbounded growth)
+    const sessionScope = resolveSessionScope(sock);
+
+    // Daily auto-reply cap per (session, sender) (evict previous days to prevent unbounded growth)
     global._dailyReplies = global._dailyReplies || new Map();
     const todaySuffix = `:${new Date().toDateString()}`;
     for (const k of global._dailyReplies.keys()) {
@@ -504,7 +550,7 @@ async function handleAutoReply(sock, chatId, senderId, message, settingsParam) {
             global._dailyReplies.delete(k);
         }
     }
-    const dailyKey = `${senderId}${todaySuffix}`;
+    const dailyKey = `${sessionScope || 'default'}:${senderId}${todaySuffix}`;
     const dailyCount = (global._dailyReplies.get(dailyKey) || 0) + 1;
     global._dailyReplies.set(dailyKey, dailyCount);
     if (dailyCount > 20) {
@@ -520,15 +566,15 @@ async function handleAutoReply(sock, chatId, senderId, message, settingsParam) {
     if (!secResult.allowed) {
         console.log(`[AutoReply] 🛡️ Security block active for ${senderId}: ${secResult.reason}`);
         if (secResult.pauseAi) {
-            const memory = await loadContactMemory(senderId);
+            const memory = await loadContactMemory(senderId, sessionScope);
             memory.aiPausedUntil = Date.now() + 3600000; // Pause AI for 1 hour
-            await saveContactMemory(senderId, memory);
+            await saveContactMemory(senderId, memory, sessionScope);
         }
         return;
     }
 
     // Load persistent memory for this sender asynchronously
-    const memory = await loadContactMemory(senderId);
+    const memory = await loadContactMemory(senderId, sessionScope);
 
     // AI Pausing Check (Owner Handover)
     if (memory.aiPausedUntil && Date.now() < memory.aiPausedUntil) {
@@ -543,7 +589,7 @@ async function handleAutoReply(sock, chatId, senderId, message, settingsParam) {
         if (isFilled) {
             console.log(chalk.green(`[Tally] ✅ Form submission verified for ${senderId.split('@')[0]}`));
             memory.formFilled = true;
-            await saveContactMemory(senderId, memory);
+            await saveContactMemory(senderId, memory, sessionScope);
             try {
                 const session = bridgeState.sessionKeyForSocket(sock);
                 if (session) {
@@ -559,7 +605,7 @@ async function handleAutoReply(sock, chatId, senderId, message, settingsParam) {
         cancelled: false,
         stopPresence: () => safePresence(sock, 'paused', chatId),
     };
-    bridgeState.registerActiveDavilaRun(contactKey, runHandle);
+    bridgeState.registerActiveDavilaRun(contactKey, runHandle, sessionScope);
 
     try {
         if (runHandle.cancelled || !isDavilaAllowed(sock, senderId)) return;
@@ -692,7 +738,7 @@ Never send catalog images if catalogImagesSent is true.`;
             if (memory.history.length > 20) {
                 memory.history = memory.history.slice(-20);
             }
-            await saveContactMemory(senderId, memory);
+            await saveContactMemory(senderId, memory, sessionScope);
 
             // Asynchronously check if deal is closed and pin conversation
             const textHistoryForClassifier = memory.history.map(h => `${h.role}: ${h.content}`);
@@ -714,7 +760,7 @@ Never send catalog images if catalogImagesSent is true.`;
 
                         // Pause AI for 10 minutes
                         memory.aiPausedUntil = Date.now() + 10 * 60 * 1000;
-                        await saveContactMemory(senderId, memory);
+                        await saveContactMemory(senderId, memory, sessionScope);
 
                         // Report deal closed to wacrm
                         try {
@@ -735,7 +781,7 @@ Never send catalog images if catalogImagesSent is true.`;
             // Asynchronously extract facts and update contact profile
             extractContactFacts(memory.history, userMessage, aiResponse, memory).then(async (result) => {
                 if (result.updated) {
-                    await saveContactMemory(senderId, result.memory);
+                    await saveContactMemory(senderId, result.memory, sessionScope);
                     console.log(chalk.green(`[FactExtractor] 🧠 Profile facts updated for ${senderId}: name=${result.memory.name}, business=${result.memory.businessType}, location=${result.memory.location}, pack=${result.memory.interestedPack}`));
                     try {
                         const session = bridgeState.sessionKeyForSocket(sock);
@@ -786,7 +832,7 @@ Never send catalog images if catalogImagesSent is true.`;
         // FEATURE 1 — Tally Order Form
         if (isTallyRequested && !memory.tallyLinkSent) {
             memory.tallyLinkSent = true;
-            await saveContactMemory(senderId, memory);
+            await saveContactMemory(senderId, memory, sessionScope);
             await new Promise(r => setTimeout(r, 1500));
             const tallyFormLink = activeSettings.tallyFormLink || 'https://tally.so/r/J9eWDX';
             await sock.sendMessage(chatId, {
@@ -797,7 +843,7 @@ Never send catalog images if catalogImagesSent is true.`;
         // FEATURE 2 — Catalog Image on Demand
         if (isCatalogRequested) {
             memory.catalogImagesSent = true;
-            await saveContactMemory(senderId, memory);
+            await saveContactMemory(senderId, memory, sessionScope);
 
             const starterPath = activeSettings.catalogImages?.starter || './catalog/starter.jpg';
             const businessPath = activeSettings.catalogImages?.business || './catalog/business.jpg';
@@ -840,13 +886,17 @@ Never send catalog images if catalogImagesSent is true.`;
                 const packKey = packsToSend[i];
                 const pack = catalogPacks[packKey];
                 try {
-                    if (fs.existsSync(pack.path)) {
+                    const imgBuffer = fs.existsSync(pack.path) ? fs.readFileSync(pack.path) : null;
+                    if (isValidImageBuffer(imgBuffer)) {
                         await sock.sendMessage(chatId, {
-                            image: fs.readFileSync(pack.path),
+                            image: imgBuffer,
                             caption: pack.caption
                         }, { quoted: message, _origin: 'davila' });
                     } else {
-                        // Image missing — send caption as text so customer still gets pricing info
+                        if (imgBuffer) {
+                            console.warn(`[Catalog] Ignoring invalid/corrupt image at ${pack.path} (e.g. Git LFS pointer); sending text caption instead.`);
+                        }
+                        // Image missing or invalid — send caption as text so customer still gets pricing info
                         await sock.sendMessage(chatId, { text: pack.caption }, { quoted: message, _origin: 'davila' });
                     }
                     if (i < packsToSend.length - 1) {
@@ -875,7 +925,7 @@ Never send catalog images if catalogImagesSent is true.`;
             console.error('[AutoReply] Fallback also failed:', fallbackErr.message);
         }
     } finally {
-        bridgeState.unregisterActiveDavilaRun(contactKey, runHandle);
+        bridgeState.unregisterActiveDavilaRun(contactKey, runHandle, sessionScope);
         await safePresence(sock, 'paused', chatId);
     }
 }
@@ -884,26 +934,53 @@ Never send catalog images if catalogImagesSent is true.`;
  * Clears the local contact-memory AI pause (`memory.aiPausedUntil`) when wacrm
  * resumes Davila for a contact, so the two pause stores never stay out of sync.
  */
-async function clearContactMemoryPause(contact) {
-    const MEMORY_DIR = path.join(__dirname, '../data/memory');
-    if (!fs.existsSync(MEMORY_DIR)) return;
+async function clearContactMemoryPause(contact, session = null, baseMemoryDir = path.join(__dirname, '../data/memory')) {
+    if (!fs.existsSync(baseMemoryDir)) return;
+    const scope = resolveSessionScope(session);
     const aliases = typeof bridgeState.contactAliases === 'function'
-        ? bridgeState.contactAliases(contact)
+        ? bridgeState.contactAliases(contact, scope)
         : [String(contact || '').trim()].filter(Boolean);
-    for (const alias of aliases) {
-        const contactNumber = safeContactFilename(alias);
-        const filePath = path.join(MEMORY_DIR, `${contactNumber}.json`);
+
+    const candidateDirs = [];
+    if (scope) {
+        candidateDirs.push(path.join(baseMemoryDir, scope));
+        const ownerDigits = String(settings.ownerNumber || '').replace(/[^0-9]/g, '');
+        if (ownerDigits && scope === ownerDigits) {
+            candidateDirs.push(baseMemoryDir);
+        }
+    } else {
+        candidateDirs.push(baseMemoryDir);
         try {
-            if (!fs.existsSync(filePath)) continue;
-            const fileData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-            if (fileData && fileData.aiPausedUntil) {
-                fileData.aiPausedUntil = null;
-                fs.writeFileSync(filePath, JSON.stringify(fileData, null, 2), 'utf8');
+            for (const entry of fs.readdirSync(baseMemoryDir, { withFileTypes: true })) {
+                if (entry.isDirectory() && /^\d{6,15}$/.test(entry.name)) {
+                    candidateDirs.push(path.join(baseMemoryDir, entry.name));
+                }
             }
-        } catch (err) {
-            console.error(`[Memory] Failed to clear AI pause for ${alias}:`, err.message);
+        } catch (_) { }
+    }
+
+    for (const dir of candidateDirs) {
+        for (const alias of aliases) {
+            const contactNumber = safeContactFilename(alias);
+            const filePath = path.join(dir, `${contactNumber}.json`);
+            try {
+                if (!fs.existsSync(filePath)) continue;
+                const fileData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                if (fileData && fileData.aiPausedUntil) {
+                    fileData.aiPausedUntil = null;
+                    fs.writeFileSync(filePath, JSON.stringify(fileData, null, 2), 'utf8');
+                }
+            } catch (err) {
+                console.error(`[Memory] Failed to clear AI pause for ${alias}:`, err.message);
+            }
         }
     }
 }
 
-module.exports = { handleAutoReply, clearContactMemoryPause };
+module.exports = {
+    handleAutoReply,
+    clearContactMemoryPause,
+    loadContactMemory,
+    saveContactMemory,
+    isValidImageBuffer,
+};
