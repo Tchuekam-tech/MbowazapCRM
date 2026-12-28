@@ -7,6 +7,7 @@ export async function proxy(request: NextRequest) {
   // Click-to-WhatsApp growth links (/go/*), legal/SEO routes, cron endpoints
   // (protected by x-cron-secret), and MboWazap bot-to-CRM HMAC endpoints.
   if (
+    pathname.startsWith('/_next/') ||
     pathname === '/api/health' ||
     pathname === '/api/mbowazap/events' ||
     pathname.startsWith('/api/mbowazap/media') ||
@@ -131,6 +132,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|privacy|terms|data-deletion|pwa-icon/|api/health|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/whatsapp/broadcast/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/|favicon.ico|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|privacy|terms|data-deletion|pwa-icon/|api/health|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/whatsapp/broadcast/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }

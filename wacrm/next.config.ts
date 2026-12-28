@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -56,9 +57,11 @@ const SECURITY_HEADERS = [
       // Voice-note encoder Web Worker (public/opus/encoderWorker.min.js)
       "worker-src 'self' blob:",
       "font-src 'self' data:",
-      // Supabase REST + realtime (WSS). All Meta API calls happen
-      // server-side, so graph.facebook.com does not belong here.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      // Supabase REST + realtime (WSS). In dev mode, also allow local HMR
+      // WebSockets so Next.js Fast Refresh never drops and triggers reloads.
+      IS_DEV
+        ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws://localhost:* ws://127.0.0.1:*"
+        : "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -67,6 +70,12 @@ const SECURITY_HEADERS = [
 ] as const;
 
 const nextConfig: NextConfig = {
+  // Pin Turbopack root to wacrm/ so writes in sibling directories
+  // (e.g. antisnowflake-bot-main/data/*) never trigger dev recompiles or
+  // full-page reload loops.
+  turbopack: {
+    root: path.resolve(__dirname),
+  },
   // Emit a self-contained server bundle (.next/standalone) so the
   // Docker image can run without node_modules or the Next CLI.
   // Harmless outside Docker: `next start` keeps working as before.
@@ -150,7 +159,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
       {
-        source: "/:path((?!_next/static|_next/image|api).*)",
+        source: "/:path((?!_next|api).*)",
         headers: [
           {
             key: "Cache-Control",

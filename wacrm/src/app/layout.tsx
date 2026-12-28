@@ -35,7 +35,6 @@ export const metadata: Metadata = {
     template: "%s — MboWazap",
   },
   description: "Autonomous 24/7 WhatsApp CRM, Marketing Growth OS & Jarvis AI Employee.",
-  manifest: "/manifest.webmanifest?v=2",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
