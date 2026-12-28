@@ -75,6 +75,15 @@ export function MarketingSvg({ className, ...props }: SvgIconProps) {
   );
 }
 
+export function VideoSvg({ className, ...props }: SvgIconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} {...props}>
+      <rect x="3.5" y="5.5" width="12.5" height="13" rx="2.5" />
+      <path d="m16 10 4.5-2.75v9.5L16 14" />
+    </svg>
+  );
+}
+
 export function BroadcastsSvg({ className, ...props }: SvgIconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} {...props}>

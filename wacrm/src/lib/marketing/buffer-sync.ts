@@ -1,10 +1,12 @@
 // ============================================================
-// Buffer Account Connection & Omnichannel Sync Service
+// Buffer Account Connection & Omnichannel + Video Sync Service
 //
 // Encrypts the user's Buffer personal API key with AES-256-GCM,
 // discovers organizations + social channels, syncs sent & scheduled
-// posts with normalized engagement metrics, and links any social
-// post containing a MboWazap `/go/<slug>` Growth Link!
+// posts with normalized engagement + video performance metrics,
+// captures daily video performance snapshots for trend charts,
+// and links any social post containing a MboWazap `/go/<slug>`
+// Growth Link!
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -28,9 +30,15 @@ export function extractGrowthSlugFromPost(text: string): string | null {
 export interface SyncSummary {
   channelsSynced: number;
   postsSynced: number;
+  videosSynced: number;
   insightsAvailable: boolean;
   organizationId: string;
   organizationName: string | null;
+}
+
+function invalidateBufferCaches(accountId: string) {
+  serverCache.invalidatePrefix(`marketing:presence:${accountId}`);
+  serverCache.invalidatePrefix(`marketing:videos:${accountId}`);
 }
 
 /**
@@ -92,8 +100,9 @@ export async function connectBufferAccount(
 }
 
 /**
- * Syncs all Buffer channels & recent posts/metrics for an account and
- * computes per-channel aggregates cleanly in Postgres.
+ * Syncs all Buffer channels & recent posts/metrics for an account,
+ * preserves Video Studio metadata on existing video posts, records
+ * daily video metric snapshots, and computes per-channel aggregates.
  */
 export async function syncBufferForAccount(
   db: SupabaseClient,
@@ -119,13 +128,46 @@ export async function syncBufferForAccount(
   const client = createBufferClient({ apiKey, fetchImpl: opts.fetchImpl });
 
   try {
-    const [channels, postsRes] = await Promise.all([
+    const [channels, postsRes, existingVideosRes] = await Promise.all([
       client.getChannels(orgId),
       client.getPosts(orgId, { first: 80 }),
+      db
+        .from('buffer_posts')
+        .select('buffer_post_id, media_type, video_asset_id, video_url, thumbnail_url, thumbnail_offset_ms, video_title, post_format')
+        .eq('account_id', accountId)
+        .eq('media_type', 'video'),
     ]);
+
+    const existingVideoMap = new Map<
+      string,
+      {
+        media_type: string;
+        video_asset_id: string | null;
+        video_url: string | null;
+        thumbnail_url: string | null;
+        thumbnail_offset_ms: number | null;
+        video_title: string | null;
+        post_format: string | null;
+      }
+    >();
+    for (const row of (existingVideosRes.data ?? []) as Array<Record<string, unknown>>) {
+      if (row.buffer_post_id) {
+        existingVideoMap.set(String(row.buffer_post_id), {
+          media_type: String(row.media_type ?? 'video'),
+          video_asset_id: (row.video_asset_id as string | null) ?? null,
+          video_url: (row.video_url as string | null) ?? null,
+          thumbnail_url: (row.thumbnail_url as string | null) ?? null,
+          thumbnail_offset_ms:
+            typeof row.thumbnail_offset_ms === 'number' ? row.thumbnail_offset_ms : null,
+          video_title: (row.video_title as string | null) ?? null,
+          post_format: (row.post_format as string | null) ?? null,
+        });
+      }
+    }
 
     const channelById = new Map(channels.map((c) => [c.id, c]));
     const nowIso = new Date().toISOString();
+    const todayUtc = nowIso.slice(0, 10);
 
     // Per-channel stats accumulator
     const stats = new Map<
@@ -157,13 +199,26 @@ export async function syncBufferForAccount(
       return s;
     };
 
+    const videoSnapshotRows: Array<Record<string, unknown>> = [];
+    let videosSynced = 0;
+
     const postRows = postsRes.posts.map((p) => {
       const ch = channelById.get(p.channelId);
       const service = ch?.service ?? 'social';
       const norm = extractNormalizedPostMetrics(p.metrics);
       const acc = ensure(p.channelId);
 
-      if (p.status === 'scheduled' || p.status === 'buffer') {
+      const videoAsset = p.assets?.find((a) => a.kind === 'video') ?? null;
+      const existingVid = existingVideoMap.get(p.id);
+      const isVideoPlatform = service === 'tiktok' || service === 'youtube';
+      const resolvedMediaType =
+        p.mediaType === 'video' || videoAsset || existingVid || isVideoPlatform
+          ? 'video'
+          : p.mediaType ?? 'text';
+
+      const isScheduled = p.status === 'scheduled' || p.status === 'buffer';
+
+      if (isScheduled) {
         acc.scheduled += 1;
       } else {
         acc.sent += 1;
@@ -174,6 +229,30 @@ export async function syncBufferForAccount(
         const ts = p.sentAt || p.dueAt;
         if (ts && (!acc.lastPostAt || ts > acc.lastPostAt)) {
           acc.lastPostAt = ts;
+        }
+      }
+
+      if (resolvedMediaType === 'video') {
+        videosSynced += 1;
+        if (!isScheduled) {
+          videoSnapshotRows.push({
+            account_id: accountId,
+            buffer_post_id: p.id,
+            buffer_channel_id: p.channelId,
+            service,
+            video_views: norm.videoViews || norm.impressions,
+            impressions: norm.impressions,
+            reach: norm.reach,
+            reactions: norm.reactions,
+            comments: norm.comments,
+            shares: norm.shares,
+            saves: norm.saves,
+            clicks: norm.clicks,
+            total_engagements: norm.totalEngagements,
+            completion_rate: norm.completionRate,
+            captured_at: nowIso,
+            captured_day: todayUtc,
+          });
         }
       }
 
@@ -191,8 +270,20 @@ export async function syncBufferForAccount(
         reactions: norm.reactions,
         comments: norm.comments,
         shares: norm.shares,
+        saves: norm.saves,
         clicks: norm.clicks,
         total_engagements: norm.totalEngagements,
+        video_views: norm.videoViews || (resolvedMediaType === 'video' ? norm.impressions : 0),
+        watch_time_seconds: norm.watchTimeSeconds,
+        completion_rate: norm.completionRate,
+        media_type: resolvedMediaType,
+        video_asset_id: videoAsset?.id ?? existingVid?.video_asset_id ?? null,
+        video_url: videoAsset?.source ?? existingVid?.video_url ?? null,
+        thumbnail_url: videoAsset?.thumbnail ?? existingVid?.thumbnail_url ?? null,
+        thumbnail_offset_ms: existingVid?.thumbnail_offset_ms ?? null,
+        video_title: existingVid?.video_title ?? null,
+        post_format: existingVid?.post_format ?? null,
+        metrics_updated_at: p.metricsUpdatedAt ?? (p.metrics.length > 0 ? nowIso : null),
         metrics_raw: p.metrics,
         linked_growth_slug: extractGrowthSlugFromPost(p.text),
         synced_at: nowIso,
@@ -241,6 +332,16 @@ export async function syncBufferForAccount(
       if (pErr) throw pErr;
     }
 
+    if (videoSnapshotRows.length > 0) {
+      // Best-effort daily snapshot persistence (gracefully ignored if migration 057 hasn't run yet)
+      await db
+        .from('buffer_video_metric_snapshots')
+        .upsert(videoSnapshotRows, {
+          onConflict: 'account_id,buffer_post_id,captured_day',
+        })
+        .then(() => undefined, () => undefined);
+    }
+
     const orgList = Array.isArray(integration.organizations_json)
       ? (integration.organizations_json as Array<{ id: string; name: string }>)
       : [];
@@ -262,11 +363,12 @@ export async function syncBufferForAccount(
       })
       .eq('account_id', accountId);
 
-    serverCache.invalidatePrefix(`marketing:presence:${accountId}`);
+    invalidateBufferCaches(accountId);
 
     return {
       channelsSynced: channelRows.length,
       postsSynced: postRows.length,
+      videosSynced,
       insightsAvailable: postsRes.insightsAvailable,
       organizationId: orgId,
       organizationName: orgName,
@@ -286,6 +388,106 @@ export async function syncBufferForAccount(
       .eq('account_id', accountId);
     throw err;
   }
+}
+
+/**
+ * Refreshes live performance metrics for a single tracked video post
+ * via Buffer's `post(input: { id })` query and updates today's daily snapshot.
+ */
+export async function refreshSingleVideoPostMetrics(
+  db: SupabaseClient,
+  accountId: string,
+  bufferPostId: string,
+  opts: { fetchImpl?: BufferClientOptions['fetchImpl'] } = {}
+): Promise<{ updated: boolean; views: number; engagements: number }> {
+  const { data: integration } = await db
+    .from('buffer_integrations')
+    .select('api_key_encrypted')
+    .eq('account_id', accountId)
+    .maybeSingle();
+
+  if (!integration?.api_key_encrypted) {
+    throw new Error('Buffer integration is not connected.');
+  }
+
+  const apiKey = decrypt(integration.api_key_encrypted as string);
+  const client = createBufferClient({ apiKey, fetchImpl: opts.fetchImpl });
+  const post = await client.getPostById(bufferPostId);
+  if (!post) {
+    return { updated: false, views: 0, engagements: 0 };
+  }
+
+  const norm = extractNormalizedPostMetrics(post.metrics);
+  const nowIso = new Date().toISOString();
+  const todayUtc = nowIso.slice(0, 10);
+  const videoAsset = post.assets?.find((a) => a.kind === 'video') ?? null;
+
+  const { data: existingRow } = await db
+    .from('buffer_posts')
+    .select('service')
+    .eq('account_id', accountId)
+    .eq('buffer_post_id', bufferPostId)
+    .maybeSingle();
+
+  const service = (existingRow?.service as string) ?? 'social';
+  const resolvedViews = norm.videoViews || norm.impressions;
+
+  await db
+    .from('buffer_posts')
+    .update({
+      status: post.status,
+      text_content: post.text.slice(0, 4000),
+      due_at: post.dueAt,
+      sent_at: post.sentAt,
+      impressions: norm.impressions,
+      reach: norm.reach,
+      reactions: norm.reactions,
+      comments: norm.comments,
+      shares: norm.shares,
+      saves: norm.saves,
+      clicks: norm.clicks,
+      total_engagements: norm.totalEngagements,
+      video_views: resolvedViews,
+      watch_time_seconds: norm.watchTimeSeconds,
+      completion_rate: norm.completionRate,
+      ...(videoAsset?.source ? { video_url: videoAsset.source } : {}),
+      ...(videoAsset?.thumbnail ? { thumbnail_url: videoAsset.thumbnail } : {}),
+      metrics_updated_at: post.metricsUpdatedAt ?? nowIso,
+      metrics_raw: post.metrics,
+      synced_at: nowIso,
+    })
+    .eq('account_id', accountId)
+    .eq('buffer_post_id', bufferPostId);
+
+  if (post.status !== 'scheduled' && post.status !== 'buffer') {
+    await db
+      .from('buffer_video_metric_snapshots')
+      .upsert(
+        {
+          account_id: accountId,
+          buffer_post_id: bufferPostId,
+          buffer_channel_id: post.channelId,
+          service,
+          video_views: resolvedViews,
+          impressions: norm.impressions,
+          reach: norm.reach,
+          reactions: norm.reactions,
+          comments: norm.comments,
+          shares: norm.shares,
+          saves: norm.saves,
+          clicks: norm.clicks,
+          total_engagements: norm.totalEngagements,
+          completion_rate: norm.completionRate,
+          captured_at: nowIso,
+          captured_day: todayUtc,
+        },
+        { onConflict: 'account_id,buffer_post_id,captured_day' }
+      )
+      .then(() => undefined, () => undefined);
+  }
+
+  invalidateBufferCaches(accountId);
+  return { updated: true, views: resolvedViews, engagements: norm.totalEngagements };
 }
 
 /**

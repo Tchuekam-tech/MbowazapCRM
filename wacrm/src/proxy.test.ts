@@ -93,9 +93,9 @@ describe("proxy — refreshed auth cookies survive redirects", () => {
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
   });
 
-  it("redirects unauthenticated visitors on /flows, /agents, /marketing, and /notifications to /login", async () => {
+  it("redirects unauthenticated visitors on /flows, /agents, /marketing, /videos, and /notifications to /login", async () => {
     mockUser = null;
-    for (const path of ["/flows", "/agents", "/marketing", "/notifications"]) {
+    for (const path of ["/flows", "/agents", "/marketing", "/videos", "/notifications"]) {
       const res = await proxy(new NextRequest(`https://app.test${path}`));
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toContain("/login");

@@ -49,7 +49,8 @@
     "groupCore": "핵심",
     "groupCrm": "CRM",
     "groupGrowth": "성장",
-    "groupAutomation": "자동화 및 AI"
+    "groupAutomation": "자동화 및 AI",
+    "videos": "비디오 스튜디오"
   },
   "Header": {
     "dashboard": "대시보드",
@@ -71,7 +72,8 @@
     "menuSignOut": "로그아웃",
     "marketing": "마케팅 스튜디오",
     "jarvis": "Jarvis 24/7 AI",
-    "searchPlaceholder": "검색 또는 이동…"
+    "searchPlaceholder": "검색 또는 이동…",
+    "videos": "비디오 스튜디오"
   },
   "ModeToggle": {
     "switchMode": "{mode} 모드로 전환"
@@ -2180,5 +2182,22 @@
     "invalidLinkTitle": "링크가 만료되었거나 유효하지 않음",
     "invalidLinkDesc": "이 비밀번호 재설정 링크는 더 이상 유효하지 않습니다. 새 링크를 요청해 주세요.",
     "requestNewLink": "새 재설정 링크 요청"
+  },
+  "VideoStudio": {
+    "title": "비디오 스튜디오",
+    "subtitle": "Buffer를 통해 소셜 플랫폼 전반의 동영상을 업로드, 예약 게시 및 성과 추적하세요.",
+    "syncMetrics": "지표 동기화",
+    "newVideo": "새 동영상",
+    "kpiViews": "총 동영상 조회수",
+    "kpiEngagements": "총 참여 수",
+    "kpiEngRate": "평균 참여율",
+    "kpiScheduled": "예약된 동영상",
+    "kpiRevenue": "동영상 → WA 매출",
+    "tabs": {
+      "performance": "성과 분석",
+      "compose": "작성 및 예약",
+      "schedule": "예약 대기열",
+      "library": "라이브러리 및 지표"
+    }
   }
 }

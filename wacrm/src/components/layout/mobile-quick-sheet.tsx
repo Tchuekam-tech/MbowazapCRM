@@ -18,6 +18,7 @@ import {
   MenuSvg,
   PipelinesSvg,
   SettingsSvg,
+  VideoSvg,
   type SvgIconProps,
 } from "@/components/icons/app-svg";
 
@@ -116,6 +117,7 @@ export function MobileQuickSheet({ onOpenSidebar }: MobileQuickSheetProps) {
     label: string;
     icon: ComponentType<SvgIconProps>;
   }> = [
+    { href: "/videos", label: tSidebar("videos"), icon: VideoSvg },
     { href: "/agents", label: tSidebar("aiAgents"), icon: AgentsSvg },
     { href: "/flows", label: tSidebar("flows"), icon: FlowsSvg },
     { href: "/broadcasts", label: tSidebar("broadcasts"), icon: BroadcastsSvg },

@@ -25,6 +25,7 @@ import {
   PipelinesSvg,
   SettingsSvg,
   UserSvg,
+  VideoSvg,
   type SvgIconProps,
 } from "@/components/icons/app-svg";
 import {
@@ -98,6 +99,7 @@ const NAV_GROUPS: NavGroup[] = [
     groupKey: "groupGrowth",
     items: [
       { href: "/marketing", labelKey: "marketing", icon: MarketingSvg },
+      { href: "/videos", labelKey: "videos", icon: VideoSvg },
       { href: "/broadcasts", labelKey: "broadcasts", icon: BroadcastsSvg },
     ],
   },

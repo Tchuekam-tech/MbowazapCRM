@@ -301,6 +301,25 @@ export interface BufferPostRow {
   clicks: number;
   total_engagements: number;
   linked_growth_slug: string | null;
+  // Video Studio extensions (Migration 057)
+  media_type?: 'text' | 'image' | 'video' | 'carousel' | 'document';
+  video_asset_id?: string | null;
+  video_url?: string | null;
+  thumbnail_url?: string | null;
+  thumbnail_offset_ms?: number | null;
+  video_title?: string | null;
+  post_format?: string | null;
+  video_views?: number;
+  watch_time_seconds?: number;
+  completion_rate?: number;
+  saves?: number;
+  metrics_updated_at?: string | null;
+  metrics_raw?: Array<{
+    type: string;
+    name?: string | null;
+    value: number;
+    unit?: string | null;
+  }>;
 }
 
 export interface ChannelBridgeMetric {
@@ -375,4 +394,104 @@ export interface DigitalPresenceReport {
   recommendations: DigitalPresenceRecommendation[];
   audit: DigitalPresenceAudit | null;
 }
+
+// ============================================================
+// Video Studio Types (Migration 057 — Buffer Video API)
+// ============================================================
+
+export type BufferVideoAssetStatus = 'uploading' | 'processing' | 'ready' | 'failed';
+
+export interface BufferVideoAssetRow {
+  id: string;
+  account_id: string;
+  user_id: string;
+  title: string;
+  filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  duration_seconds: number | null;
+  source_url: string | null;
+  thumbnail_url: string | null;
+  thumbnail_offset_ms: number;
+  buffer_asset_id: string | null;
+  buffer_status: BufferVideoAssetStatus;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VideoMetricSnapshotRow {
+  id: string;
+  account_id: string;
+  buffer_post_id: string;
+  buffer_channel_id: string;
+  service: string;
+  video_views: number;
+  impressions: number;
+  reach: number;
+  reactions: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  clicks: number;
+  total_engagements: number;
+  completion_rate: number;
+  captured_at: string;
+  captured_day: string;
+}
+
+export interface VideoPlatformBreakdown {
+  service: string;
+  videoCount: number;
+  scheduledCount: number;
+  totalViews: number;
+  avgViewsPerVideo: number;
+  totalImpressions: number;
+  totalEngagements: number;
+  totalSaves: number;
+  engagementRate: number;
+  avgCompletionRate: number;
+}
+
+export interface VideoTrendPoint {
+  date: string;
+  views: number;
+  impressions: number;
+  engagements: number;
+  publishedCount: number;
+}
+
+export interface VideoPerformanceReport {
+  connected: boolean;
+  integration: BufferIntegrationPublic | null;
+  channels: BufferChannelRow[];
+  totals: {
+    totalVideos: number;
+    publishedVideos: number;
+    scheduledVideos: number;
+    totalViews: number;
+    avgViewsPerVideo: number;
+    totalImpressions: number;
+    totalReach: number;
+    totalEngagements: number;
+    totalReactions: number;
+    totalComments: number;
+    totalShares: number;
+    totalSaves: number;
+    totalClicks: number;
+    avgEngagementRate: number;
+    avgCompletionRate: number;
+    totalWatchTimeSeconds: number;
+    videoDrivenWaClicks: number;
+    videoDrivenRevenue: number;
+    nextScheduledAt: string | null;
+  };
+  platformBreakdown: VideoPlatformBreakdown[];
+  trendSeries: VideoTrendPoint[];
+  topVideos: BufferPostRow[];
+  scheduledQueue: BufferPostRow[];
+  publishedVideos: BufferPostRow[];
+  assets: BufferVideoAssetRow[];
+}
+
 

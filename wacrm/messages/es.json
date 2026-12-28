@@ -49,7 +49,8 @@
     "groupCore": "Principal",
     "groupCrm": "CRM",
     "groupGrowth": "Crecimiento",
-    "groupAutomation": "Automatización e IA"
+    "groupAutomation": "Automatización e IA",
+    "videos": "Estudio de Video"
   },
   "Header": {
     "dashboard": "Panel",
@@ -71,7 +72,8 @@
     "menuSignOut": "Cerrar sesión",
     "marketing": "Estudio de Marketing",
     "jarvis": "Jarvis IA 24/7",
-    "searchPlaceholder": "Buscar o ir a…"
+    "searchPlaceholder": "Buscar o ir a…",
+    "videos": "Estudio de Video"
   },
   "ModeToggle": {
     "switchMode": "Cambiar al modo {mode}"
@@ -2180,5 +2182,22 @@
     "invalidLinkTitle": "Enlace expirado o no válido",
     "invalidLinkDesc": "Este enlace de restablecimiento ya no es válido. Solicita uno nuevo para continuar.",
     "requestNewLink": "Solicitar nuevo enlace"
+  },
+  "VideoStudio": {
+    "title": "Estudio de Video",
+    "subtitle": "Sube, programa, publica y mide el rendimiento de tus videos en redes sociales con Buffer.",
+    "syncMetrics": "Sincronizar",
+    "newVideo": "Nuevo video",
+    "kpiViews": "Vistas totales",
+    "kpiEngagements": "Interacciones totales",
+    "kpiEngRate": "Tasa de interacción media",
+    "kpiScheduled": "Videos programados",
+    "kpiRevenue": "Ingresos Video → WA",
+    "tabs": {
+      "performance": "Rendimiento",
+      "compose": "Crear y Programar",
+      "schedule": "Cola programada",
+      "library": "Biblioteca y Métricas"
+    }
   }
 }

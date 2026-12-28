@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "/pipelines",
           "/broadcasts",
           "/marketing",
+          "/videos",
           "/jarvis",
           "/automations",
           "/flows",

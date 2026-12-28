@@ -96,6 +96,7 @@ export async function proxy(request: NextRequest) {
     '/pipelines',
     '/broadcasts',
     '/marketing',
+    '/videos',
     '/jarvis',
     '/automations',
     '/flows',

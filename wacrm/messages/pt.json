@@ -49,7 +49,8 @@
     "groupCore": "Principal",
     "groupCrm": "CRM",
     "groupGrowth": "Crescimento",
-    "groupAutomation": "Automação e IA"
+    "groupAutomation": "Automação e IA",
+    "videos": "Estúdio de Vídeo"
   },
   "Header": {
     "dashboard": "Painel",
@@ -71,7 +72,8 @@
     "menuSignOut": "Sair",
     "marketing": "Estúdio de Marketing",
     "jarvis": "Jarvis IA 24/7",
-    "searchPlaceholder": "Buscar ou ir para…"
+    "searchPlaceholder": "Buscar ou ir para…",
+    "videos": "Estúdio de Vídeo"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
@@ -2180,5 +2182,22 @@
     "invalidLinkTitle": "Link expirado ou inválido",
     "invalidLinkDesc": "Este link de redefinição não é mais válido. Solicite um novo link para continuar.",
     "requestNewLink": "Solicitar novo link"
+  },
+  "VideoStudio": {
+    "title": "Estúdio de Vídeo",
+    "subtitle": "Envie, agende, publique e acompanhe o desempenho de vídeos nas redes sociais via Buffer.",
+    "syncMetrics": "Sincronizar",
+    "newVideo": "Novo vídeo",
+    "kpiViews": "Visualizações totais",
+    "kpiEngagements": "Engajamentos totais",
+    "kpiEngRate": "Taxa média de engajamento",
+    "kpiScheduled": "Vídeos agendados",
+    "kpiRevenue": "Receita Vídeo → WA",
+    "tabs": {
+      "performance": "Desempenho",
+      "compose": "Criar e Agendar",
+      "schedule": "Fila agendada",
+      "library": "Biblioteca e Métricas"
+    }
   }
 }

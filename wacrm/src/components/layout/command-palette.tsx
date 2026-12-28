@@ -24,6 +24,7 @@ import {
   SearchSvg,
   SettingsSvg,
   SunSvg,
+  VideoSvg,
   type SvgIconProps,
 } from "@/components/icons/app-svg";
 
@@ -128,6 +129,14 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         run: go("/marketing"),
       },
       {
+        id: "nav-videos",
+        label: tSidebar("videos"),
+        category: "navigate",
+        keywords: "video studio reels shorts tiktok youtube buffer schedule analytics",
+        icon: VideoSvg,
+        run: go("/videos"),
+      },
+      {
         id: "nav-broadcasts",
         label: tSidebar("broadcasts"),
         category: "navigate",
@@ -190,6 +199,14 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         keywords: "create send campaign",
         icon: PlusSvg,
         run: go("/broadcasts/new"),
+      },
+      {
+        id: "act-schedule-video",
+        label: "Schedule Video",
+        category: "action",
+        keywords: "upload post video tiktok reels youtube buffer",
+        icon: VideoSvg,
+        run: go("/videos?tab=compose"),
       },
       {
         id: "act-automation",

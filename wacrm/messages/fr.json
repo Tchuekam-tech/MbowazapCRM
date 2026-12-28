@@ -49,7 +49,8 @@
     "groupCore": "Principal",
     "groupCrm": "CRM",
     "groupGrowth": "Croissance",
-    "groupAutomation": "Automatisation & IA"
+    "groupAutomation": "Automatisation & IA",
+    "videos": "Studio Vidéo"
   },
   "Header": {
     "dashboard": "Tableau de bord",
@@ -71,7 +72,8 @@
     "menuSignOut": "Se déconnecter",
     "marketing": "Studio Marketing",
     "jarvis": "Jarvis IA 24/7",
-    "searchPlaceholder": "Rechercher ou accéder à…"
+    "searchPlaceholder": "Rechercher ou accéder à…",
+    "videos": "Studio Vidéo"
   },
   "ModeToggle": {
     "switchMode": "Passer en mode {mode}"
@@ -2180,5 +2182,22 @@
     "invalidLinkTitle": "Lien de réinitialisation expiré ou invalide",
     "invalidLinkDesc": "Ce lien de réinitialisation de mot de passe n'est plus valide. Demandez un nouveau lien pour continuer.",
     "requestNewLink": "Demander un nouveau lien de réinitialisation"
+  },
+  "VideoStudio": {
+    "title": "Studio Vidéo",
+    "subtitle": "Téléversez, planifiez, publiez et suivez les performances de vos vidéos sur les réseaux sociaux via Buffer.",
+    "syncMetrics": "Synchroniser",
+    "newVideo": "Nouvelle vidéo",
+    "kpiViews": "Vues vidéo totales",
+    "kpiEngagements": "Engagements totaux",
+    "kpiEngRate": "Taux d’engagement moyen",
+    "kpiScheduled": "Vidéos planifiées",
+    "kpiRevenue": "Revenus Vidéo → WA",
+    "tabs": {
+      "performance": "Performances",
+      "compose": "Créer & Planifier",
+      "schedule": "File planifiée",
+      "library": "Bibliothèque & Métriques"
+    }
   }
 }
