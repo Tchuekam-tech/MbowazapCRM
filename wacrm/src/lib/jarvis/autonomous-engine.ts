@@ -669,6 +669,15 @@ export async function executeJarvisAction(
         const tagName = String(action.payload?.tagName ?? 'Jarvis-Priority').trim().slice(0, 40);
         const tagColor = String(action.payload?.tagColor ?? '#10b981');
 
+        // Members can write action rows, and this client bypasses RLS.
+        const { data: ownContact } = await db
+          .from('contacts')
+          .select('id')
+          .eq('id', action.target_contact_id)
+          .eq('account_id', accountId)
+          .maybeSingle();
+        if (!ownContact) throw new Error('Target contact not found in account');
+
         const { data: existingTag } = await db
           .from('tags')
           .select('id')

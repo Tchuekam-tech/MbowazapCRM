@@ -194,11 +194,14 @@ export async function processDueDripEnrollments(
 
     result.processed += 1;
 
-    // Load parent sequence
+    // Load parent sequence. Members can write enrollment rows and this
+    // client bypasses RLS, so every id on the row is checked against the
+    // row's account before use.
     const { data: seq } = await db
       .from('drip_sequences')
       .select('*')
       .eq('id', enrollment.sequence_id)
+      .eq('account_id', enrollment.account_id)
       .maybeSingle();
 
     if (!seq || seq.status !== 'active') {
@@ -290,7 +293,7 @@ export async function processDueDripEnrollments(
     }
 
     // Load contact + optional coupon scoped strictly to enrollment.account_id
-    const [{ data: contact, error: contactError }, couponRes] = await Promise.all([
+    const [{ data: contact, error: contactError }, couponRes, threadRes] = await Promise.all([
       db
         .from('contacts')
         .select('*')
@@ -305,8 +308,17 @@ export async function processDueDripEnrollments(
             .eq('account_id', enrollment.account_id)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      enrollment.conversation_id
+        ? db
+            .from('conversations')
+            .select('id')
+            .eq('id', enrollment.conversation_id)
+            .eq('account_id', enrollment.account_id)
+            .eq('contact_id', enrollment.contact_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
-    if (contactError || couponRes.error) continue;
+    if (contactError || couponRes.error || threadRes.error) continue;
 
     if (!contact) {
       await db
@@ -341,7 +353,7 @@ export async function processDueDripEnrollments(
       const target = transport.resolveTarget(contact);
       if (!target) throw new Error('Contact has no valid WhatsApp recipient');
 
-      let conversationId = enrollment.conversation_id;
+      let conversationId: string | null = threadRes.data?.id ?? null;
       if (!conversationId) {
         const opened = await findOrCreateConversation(
           db,

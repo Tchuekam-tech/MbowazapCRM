@@ -8,6 +8,10 @@ const h = vi.hoisted(() => ({
   sendText: vi.fn(),
 }));
 
+vi.mock('@/lib/whatsapp/inbound/conversations', () => ({
+  findOrCreateConversation: async () => ({ conversation: { id: 'own-thread' } }),
+}));
+
 vi.mock('@/lib/jarvis/campaign-engine', () => ({
   attributeInboundReplyToJarvisCampaign: vi.fn(),
   checkWhatsAppSendReadiness: async () =>
@@ -88,6 +92,7 @@ function rows(lastError: string | null = null): Record<string, Row[]> {
       { step_order: 1, delay_minutes: 0, message_type: 'text', content_text: 'Hello' },
     ],
     contacts: [{ id: 'c1', name: 'Ada' }],
+    conversations: [{ id: 'v1' }],
   };
 }
 
@@ -168,7 +173,15 @@ describe('processDueDripEnrollments', () => {
     expect(outcome(writes)).toMatchObject({ status: 'failed', last_error: 'refused' });
   });
 
-  it.each(['contact_tags', 'drip_sequence_steps', 'contacts'])(
+  it('does not write into a conversation that is not this contact\'s', async () => {
+    // The scoped lookup finds nothing for a foreign conversation_id.
+    const { db, writes } = fakeDb({ ...rows(), conversations: [] });
+    await processDueDripEnrollments(db, 15, NOW);
+    const message = writes.find((w) => w.table === 'messages');
+    expect(message?.values).toMatchObject({ conversation_id: 'own-thread' });
+  });
+
+  it.each(['contact_tags', 'drip_sequence_steps', 'contacts', 'conversations'])(
     'neither sends nor closes the enrollment when reading %s fails',
     async (table) => {
       const { db, writes } = fakeDb(rows(), [table]);
