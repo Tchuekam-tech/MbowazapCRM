@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
     contactUpdates: [] as Record<string, unknown>[],
     /** Patches applied to `messages` by a status webhook (#535). */
     messageUpdates: [] as Record<string, unknown>[],
+    /** Current statuses each of those patches was restricted to. */
+    messageUpdateFilters: [] as string[][],
     /** Row the status webhook's broadcast_recipients lookup resolves. */
     broadcastRecipient: null as { id: string; status: string } | null,
     /** Patches applied to that broadcast_recipients row. */
@@ -197,7 +199,14 @@ vi.mock('@supabase/supabase-js', () => ({
             // Status webhook mirror (#535): update(...).eq('message_id', ...)
             update: (patch: Record<string, unknown>) => {
               h.state.messageUpdates.push(patch)
-              return { eq: () => Promise.resolve({ error: null }) }
+              return {
+                eq: () => ({
+                  in: (_column: string, values: string[]) => {
+                    h.state.messageUpdateFilters.push(values)
+                    return Promise.resolve({ error: null })
+                  },
+                }),
+              }
             },
             // Idempotent insert: upsert(...).select('id')
             upsert: (row: Record<string, unknown>, options: unknown) => {
@@ -299,7 +308,7 @@ const TEXT_MESSAGE = {
 const LEGACY_CONTACTS = [{ wa_id: '15551230000', profile: { name: 'Ada' } }]
 
 function inboundRequest(
-  message: Record<string, unknown> = TEXT_MESSAGE,
+  message: Record<string, unknown> | Record<string, unknown>[] = TEXT_MESSAGE,
   contacts: Record<string, unknown>[] = LEGACY_CONTACTS,
 ) {
   const body = {
@@ -311,7 +320,7 @@ function inboundRequest(
             value: {
               metadata: { phone_number_id: 'pn-1' },
               contacts,
-              messages: [message],
+              messages: Array.isArray(message) ? message : [message],
             },
           },
         ],
@@ -325,7 +334,7 @@ function inboundRequest(
 }
 
 async function runWebhook(
-  message?: Record<string, unknown>,
+  message?: Record<string, unknown> | Record<string, unknown>[],
   contacts?: Record<string, unknown>[],
 ) {
   const res = await POST(inboundRequest(message, contacts))
@@ -361,6 +370,7 @@ async function runStatusWebhook(status: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key')
   h.state.messageUpsertResult = [{ id: 'msg-1' }]
   h.state.priorCustomerMsgCount = 0
   h.state.replyContextParent = null
@@ -377,6 +387,7 @@ beforeEach(() => {
   h.state.contactInserts = []
   h.state.contactUpdates = []
   h.state.messageUpdates = []
+  h.state.messageUpdateFilters = []
   h.state.broadcastRecipient = null
   h.state.recipientUpdates = []
   mockFindExistingContact.mockResolvedValue({
@@ -1007,8 +1018,68 @@ describe('status webhook: failed statuses keep Meta\'s reason (#535)', () => {
 
     expect(warn).not.toHaveBeenCalled()
     expect(h.state.messageUpdates).toEqual([{ status: 'delivered' }])
+    // A late `delivered` must not pull a read message backwards.
+    expect(h.state.messageUpdateFilters).toEqual([['sending', 'sent']])
     expect(h.state.recipientUpdates).toHaveLength(1)
     expect(h.state.recipientUpdates[0]).not.toHaveProperty('error_message')
     expect(h.state.recipientUpdates[0]).not.toHaveProperty('error_code')
+  })
+})
+
+describe('inbound webhook: one delivery carries several messages', () => {
+  it('still stores the next message when processing one throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockFindExistingContact.mockRejectedValueOnce(new Error('database hiccup'))
+    try {
+      await runWebhook([
+        { ...TEXT_MESSAGE, id: 'wamid.FIRST' },
+        { ...TEXT_MESSAGE, id: 'wamid.SECOND' },
+      ])
+    } finally {
+      error.mockRestore()
+    }
+
+    expect(h.state.upsertCalls.map((c) => c.row.message_id)).toEqual([
+      'wamid.SECOND',
+    ])
+  })
+
+  it('names each sender from their own contacts entry, not by position', async () => {
+    mockFindExistingContact.mockResolvedValue(null)
+    // Two messages from Ada, then one from Bob: contacts[1] is Bob, so
+    // pairing by index would file Ada's second message under Bob's name.
+    await runWebhook(
+      [
+        { ...TEXT_MESSAGE, id: 'wamid.A1' },
+        { ...TEXT_MESSAGE, id: 'wamid.A2' },
+        { ...TEXT_MESSAGE, id: 'wamid.B1', from: '15559870000' },
+      ],
+      [
+        { wa_id: '15551230000', profile: { name: 'Ada' } },
+        { wa_id: '15559870000', profile: { name: 'Bob' } },
+      ],
+    )
+
+    expect(h.state.contactInserts.map((c) => [c.phone, c.name])).toEqual([
+      ['15551230000', 'Ada'],
+      ['15551230000', 'Ada'],
+      ['15559870000', 'Bob'],
+    ])
+  })
+})
+
+describe('inbound webhook: missing service role key', () => {
+  it('answers 503 so Meta retries, instead of acking and dropping', async () => {
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let res: unknown
+    try {
+      res = await runWebhook()
+    } finally {
+      error.mockRestore()
+    }
+
+    expect((res as { init?: { status?: number } }).init?.status).toBe(503)
+    expect(h.state.afterCallbacks).toHaveLength(0)
   })
 })
