@@ -14,11 +14,17 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadTransport } from '@/lib/whatsapp/transport';
+import { MetaApiError } from '@/lib/whatsapp/meta-api';
+import { isTransientMetaCode } from '@/lib/whatsapp/meta-error-explain';
+import { SendMessageError } from '@/lib/whatsapp/transport/types';
 import { findOrCreateConversation } from '@/lib/whatsapp/inbound/conversations';
 import { renderPersonalizedCopy } from './copywriter';
 import { extractGrowthRefCode } from './qr-svg';
 import { recomputeAccountLeadScores } from './lead-scoring';
-import { attributeInboundReplyToJarvisCampaign } from '@/lib/jarvis/campaign-engine';
+import {
+  attributeInboundReplyToJarvisCampaign,
+  checkWhatsAppSendReadiness,
+} from '@/lib/jarvis/campaign-engine';
 import {
   loadAccountTypingConfig,
   simulateHumanTyping,
@@ -94,8 +100,34 @@ export interface DripProcessResult {
   processed: number;
   sent: number;
   deferredQuietHours: number;
+  /** Waiting for WhatsApp to reconnect, or retrying a failed send. */
+  deferred: number;
   exited: number;
   failed: number;
+}
+
+const RETRY_DELAY_MS = 15 * 60_000;
+const RETRY_WINDOW_MS = 24 * 60 * 60_000;
+// Kept in `last_error` so the 24-hour window needs no new column.
+const RETRY_MARKER = /^Retrying since (\S+): /;
+
+/**
+ * True for failures where the message did not go out, so sending it
+ * again is safe. A timeout is not one: the gateway may still deliver.
+ */
+export function isRetryableSendFailure(err: unknown): boolean {
+  if (err instanceof MetaApiError) {
+    return err.httpStatus === 429 || isTransientMetaCode(err.code);
+  }
+  if (err instanceof SendMessageError) {
+    return (
+      err.code === 'mbowazap_session_not_connected' ||
+      err.code === 'mbowazap_network_error' ||
+      // Bridge misconfigured, or the reply-only check could not run.
+      err.status === 503
+    );
+  }
+  return false;
 }
 
 /**
@@ -111,23 +143,33 @@ export async function processDueDripEnrollments(
     processed: 0,
     sent: 0,
     deferredQuietHours: 0,
+    deferred: 0,
     exited: 0,
     failed: 0,
   };
 
+  // Paused sequences are filtered here: left in the queue, their overdue
+  // rows crowd out the batch and starve the active ones.
   const { data: due, error } = await db
     .from('drip_enrollments')
     .select(
-      'id, sequence_id, account_id, contact_id, conversation_id, current_step_order, next_send_at'
+      'id, sequence_id, account_id, contact_id, conversation_id, current_step_order, next_send_at, last_error, drip_sequences!inner(status)'
     )
     .eq('status', 'active')
+    .eq('drip_sequences.status', 'active')
     .lte('next_send_at', now.toISOString())
     .order('next_send_at', { ascending: true })
     .limit(limit);
 
-  if (error || !due || due.length === 0) return result;
+  if (error) {
+    console.error('[drip] could not load due enrollments:', error);
+    return result;
+  }
+  if (!due || due.length === 0) return result;
 
-  for (const enrollment of due as Array<{
+  const readiness = new Map<string, Awaited<ReturnType<typeof checkWhatsAppSendReadiness>>>();
+
+  for (const enrollment of due as unknown as Array<{
     id: string;
     sequence_id: string;
     account_id: string;
@@ -135,6 +177,7 @@ export async function processDueDripEnrollments(
     conversation_id: string | null;
     current_step_order: number;
     next_send_at: string;
+    last_error: string | null;
   }>) {
     // Atomically lease this enrollment for 5 minutes so overlapping cron ticks
     // cannot send duplicate drip steps to the same contact.
@@ -185,11 +228,14 @@ export async function processDueDripEnrollments(
       continue;
     }
 
-    // Check opt-out / exit tag conditions before sending
-    const { data: contactTags } = await db
+    // Check opt-out / exit tag conditions before sending.
+    // A failed read below is never read as "nothing there": the claim
+    // leaves the row leased, so skipping it retries in five minutes.
+    const { data: contactTags, error: tagsError } = await db
       .from('contact_tags')
       .select('tag_id, tags(name)')
       .eq('contact_id', enrollment.contact_id);
+    if (tagsError) continue;
 
     const tagRows = (contactTags ?? []) as unknown as Array<{
       tag_id: string;
@@ -212,11 +258,12 @@ export async function processDueDripEnrollments(
     }
 
     // Load sequence steps
-    const { data: steps } = await db
+    const { data: steps, error: stepsError } = await db
       .from('drip_sequence_steps')
       .select('*')
       .eq('sequence_id', enrollment.sequence_id)
       .order('step_order', { ascending: true });
+    if (stepsError) continue;
 
     const stepList = (steps ?? []) as Array<{
       step_order: number;
@@ -243,7 +290,7 @@ export async function processDueDripEnrollments(
     }
 
     // Load contact + optional coupon scoped strictly to enrollment.account_id
-    const [{ data: contact }, couponRes] = await Promise.all([
+    const [{ data: contact, error: contactError }, couponRes] = await Promise.all([
       db
         .from('contacts')
         .select('*')
@@ -257,8 +304,9 @@ export async function processDueDripEnrollments(
             .eq('id', currentStep.coupon_id)
             .eq('account_id', enrollment.account_id)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
     ]);
+    if (contactError || couponRes.error) continue;
 
     if (!contact) {
       await db
@@ -266,6 +314,25 @@ export async function processDueDripEnrollments(
         .update({ status: 'exited', last_error: 'Contact deleted' })
         .eq('id', enrollment.id);
       result.exited += 1;
+      continue;
+    }
+
+    // A disconnected number is the account's problem, not the contact's:
+    // wait for it rather than failing every enrollment that comes due.
+    let ready = readiness.get(enrollment.account_id);
+    if (!ready) {
+      ready = await checkWhatsAppSendReadiness(db, enrollment.account_id);
+      readiness.set(enrollment.account_id, ready);
+    }
+    if (!ready.ready) {
+      await db
+        .from('drip_enrollments')
+        .update({
+          next_send_at: new Date(now.getTime() + RETRY_DELAY_MS).toISOString(),
+          last_error: (ready.reason || 'WhatsApp is not connected').slice(0, 500),
+        })
+        .eq('id', enrollment.id);
+      result.deferred += 1;
       continue;
     }
 
@@ -335,7 +402,7 @@ export async function processDueDripEnrollments(
       }
 
       // Persist outbound message into thread so inbox stays in sync
-      await db.from('messages').insert({
+      const { error: saveError } = await db.from('messages').insert({
         conversation_id: conversationId,
         sender_type: 'bot',
         content_type: currentStep.message_type === 'image' ? 'image' : 'text',
@@ -344,6 +411,9 @@ export async function processDueDripEnrollments(
         message_id: waMessageId,
         status: 'sent',
       });
+      if (saveError) {
+        console.error('[drip] sent but not saved to the inbox:', saveError);
+      }
 
       await db
         .from('conversations')
@@ -394,11 +464,26 @@ export async function processDueDripEnrollments(
       result.sent += 1;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await db
-        .from('drip_enrollments')
-        .update({ status: 'failed', last_error: msg.slice(0, 500) })
-        .eq('id', enrollment.id);
-      result.failed += 1;
+      const since = Date.parse(RETRY_MARKER.exec(enrollment.last_error ?? '')?.[1] ?? '');
+      const firstFailure = Number.isNaN(since) ? now.getTime() : since;
+
+      if (isRetryableSendFailure(err) && now.getTime() - firstFailure < RETRY_WINDOW_MS) {
+        const marker = `Retrying since ${new Date(firstFailure).toISOString()}: `;
+        await db
+          .from('drip_enrollments')
+          .update({
+            next_send_at: new Date(now.getTime() + RETRY_DELAY_MS).toISOString(),
+            last_error: (marker + msg).slice(0, 500),
+          })
+          .eq('id', enrollment.id);
+        result.deferred += 1;
+      } else {
+        await db
+          .from('drip_enrollments')
+          .update({ status: 'failed', last_error: msg.slice(0, 500) })
+          .eq('id', enrollment.id);
+        result.failed += 1;
+      }
     }
   }
 
