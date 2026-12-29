@@ -227,6 +227,15 @@ BEGIN
     RAISE EXCEPTION 'hold_broadcast_delivery missing or mis-privileged — migration 059 did not apply';
   END IF;
 
+  -- 060. Server-only atomic saves for the automation and flow editors.
+  IF to_regprocedure('public.replace_automation_steps(uuid,jsonb)') IS NULL
+     OR to_regprocedure('public.replace_flow_nodes(uuid,jsonb)') IS NULL
+     OR has_function_privilege('authenticated', 'public.replace_automation_steps(uuid,jsonb)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'atomic save functions missing or mis-privileged — migration 060 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

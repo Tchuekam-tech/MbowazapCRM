@@ -128,7 +128,11 @@ export async function POST(request: Request) {
 
   if (effectiveSteps && effectiveSteps.length > 0) {
     const err = await insertSteps(automation.id, effectiveSteps)
-    if (err) return NextResponse.json({ error: err }, { status: 500 })
+    if (err) {
+      // Do not leave an empty, possibly active automation behind.
+      await admin.from('automations').delete().eq('id', automation.id)
+      return NextResponse.json({ error: err }, { status: 500 })
+    }
   }
 
   return NextResponse.json({ automation }, { status: 201 })

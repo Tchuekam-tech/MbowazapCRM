@@ -56,6 +56,28 @@ export async function loadAccountMetaCredentials(
   }
 }
 
+/**
+ * The engines write messages with the service role, and a conversation id
+ * can come from the caller (the manual automation trigger passes its
+ * request body through). Refuse anything but this account's thread with
+ * this contact before a message is sent or stored.
+ */
+export async function assertContactConversation(
+  db: ReturnType<typeof supabaseAdmin>,
+  args: { accountId: string; contactId: string; conversationId: string },
+): Promise<void> {
+  const { data, error } = await db
+    .from('conversations')
+    .select('id')
+    .eq('id', args.conversationId)
+    .eq('account_id', args.accountId)
+    .eq('contact_id', args.contactId)
+    .maybeSingle()
+  if (error || !data) {
+    throw new Error('conversation not found for this contact')
+  }
+}
+
 interface SendTextEngineArgs {
   /** Account-level tenancy key. Drives contact + whatsapp_config
    *  lookups so a flow authored by user A still sends through the
@@ -116,6 +138,7 @@ export async function engineSendText(
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
+  await assertContactConversation(db, args)
 
   const transport = await loadTransport(db, args.accountId)
 
@@ -261,6 +284,7 @@ export async function engineSendMedia(
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
+  await assertContactConversation(db, args)
 
   const transport = await loadTransport(db, args.accountId)
 
@@ -454,6 +478,7 @@ async function sendInteractiveViaMeta(
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
+  await assertContactConversation(db, input)
 
   const transport = await loadTransport(db, input.accountId)
 

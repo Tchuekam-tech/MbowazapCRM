@@ -1,5 +1,6 @@
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import {
+  assertContactConversation,
   engineSendInteractiveButtons,
   engineSendInteractiveList,
 } from '@/lib/flows/meta-send'
@@ -138,6 +139,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
+  await assertContactConversation(db, input)
 
   const transport = await loadTransport(db, input.accountId)
 

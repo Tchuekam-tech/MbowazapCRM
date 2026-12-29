@@ -6,10 +6,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client'
 /**
  * GET   /api/flows/[id]  — fetch one flow with its nodes.
  * PUT   /api/flows/[id]  — replace name/trigger/entry/fallback + the
- *                          full node graph (delete-then-insert under
- *                          the hood; not atomic, but the runner is
- *                          resilient to mid-edit reads — node_not_found
- *                          gracefully ends the run).
+ *                          full node graph (atomically).
  * DELETE /api/flows/[id] — hard delete (RLS+CASCADE clean up nodes,
  *                          runs, events).
  *
@@ -118,9 +115,20 @@ export async function PUT(
 
   const admin = supabaseAdmin()
 
-  // Update the flow row first — the body may not include `nodes` (a
-  // header-only save for editing the trigger config without touching
-  // the graph). Skip node replacement in that case.
+  // The body may not include `nodes` (a header-only save for editing the
+  // trigger config without touching the graph). When it does, save the
+  // graph first and in one transaction (migration 060): if a node is
+  // rejected, nothing changes.
+  if (body.nodes !== undefined) {
+    const { error: nodesErr } = await admin.rpc('replace_flow_nodes', {
+      p_flow_id: id,
+      p_nodes: body.nodes,
+    })
+    if (nodesErr) {
+      return NextResponse.json({ error: nodesErr.message }, { status: 500 })
+    }
+  }
+
   const flowPatch: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   }
@@ -141,33 +149,6 @@ export async function PUT(
     .eq('id', id)
   if (updErr) {
     return NextResponse.json({ error: updErr.message }, { status: 500 })
-  }
-
-  if (body.nodes !== undefined) {
-    // Delete-then-insert. Not transactional but the runner handles
-    // mid-edit reads safely (a node_not_found ends the run cleanly).
-    const { error: delErr } = await admin
-      .from('flow_nodes')
-      .delete()
-      .eq('flow_id', id)
-    if (delErr) {
-      return NextResponse.json({ error: delErr.message }, { status: 500 })
-    }
-    if (body.nodes.length > 0) {
-      const { error: insErr } = await admin.from('flow_nodes').insert(
-        body.nodes.map((n) => ({
-          flow_id: id,
-          node_key: n.node_key,
-          node_type: n.node_type,
-          config: n.config,
-          position_x: n.position_x ?? 0,
-          position_y: n.position_y ?? 0,
-        })),
-      )
-      if (insErr) {
-        return NextResponse.json({ error: insErr.message }, { status: 500 })
-      }
-    }
   }
 
   // Re-fetch and return the new state — the editor uses the response

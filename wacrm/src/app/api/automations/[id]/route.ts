@@ -102,6 +102,13 @@ export async function PATCH(
     }
   }
 
+  // Steps first: if they cannot be saved, the automation must not be
+  // switched on (or retargeted) over its old ones.
+  if (Array.isArray(body.steps)) {
+    const err = await replaceSteps(id, body.steps as BuilderStepInput[])
+    if (err) return NextResponse.json({ error: err }, { status: 500 })
+  }
+
   if (Object.keys(update).length > 0) {
     const { error: updErr } = await admin
       .from('automations')
@@ -109,11 +116,6 @@ export async function PATCH(
       .eq('id', id)
       .eq('account_id', accountId)
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 })
-  }
-
-  if (Array.isArray(body.steps)) {
-    const err = await replaceSteps(id, body.steps as BuilderStepInput[])
-    if (err) return NextResponse.json({ error: err }, { status: 500 })
   }
 
   return NextResponse.json({ ok: true })
