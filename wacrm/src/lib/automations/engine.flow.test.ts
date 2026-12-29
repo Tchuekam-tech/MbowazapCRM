@@ -247,7 +247,7 @@ it('escapes customer text placed into a JSON webhook body', async () => {
   const hostile = 'hi", "admin": true, "x": "';
   await trigger({ message_text: hostile });
 
-  const body = JSON.parse(String(fetchSpy.mock.calls[0][1].body));
+  const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
   expect(body).toEqual({ text: hostile });
   vi.unstubAllGlobals();
 });
