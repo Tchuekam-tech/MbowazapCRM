@@ -871,6 +871,34 @@ describe('inbound webhook: contact name backfill (#519 regression guard)', () =>
     expect(h.state.contactUpdates).toHaveLength(0)
   })
 
+  it('keeps a typed name when Meta does send a profile name', async () => {
+    mockFindExistingContact.mockResolvedValue({
+      id: 'contact-1',
+      name: 'Ada (VIP, calls Mondays)',
+      phone: '15551230000',
+    })
+
+    await runWebhook(TEXT_MESSAGE, [
+      { wa_id: '15551230000', profile: { name: 'ada ✨' } },
+    ])
+
+    expect(h.state.contactUpdates).toHaveLength(0)
+  })
+
+  it('replaces a number-only name with the profile name', async () => {
+    mockFindExistingContact.mockResolvedValue({
+      id: 'contact-1',
+      name: '+1 555 123 0000',
+      phone: '15551230000',
+    })
+
+    await runWebhook(TEXT_MESSAGE, [
+      { wa_id: '15551230000', profile: { name: 'Ada' } },
+    ])
+
+    expect(h.state.contactUpdates[0]).toMatchObject({ name: 'Ada' })
+  })
+
   it('does adopt a username when that is all Meta gives us', async () => {
     mockFindExistingContact.mockResolvedValue({
       id: 'contact-1',
