@@ -12,6 +12,8 @@
 -- build the schema", not a spec of it — asserting every column here
 -- would just be the migrations restated in a second place, drifting.
 DO $$
+DECLARE
+  missing TEXT;
 BEGIN
   -- The core tables, from 001.
   IF to_regclass('public.messages') IS NULL THEN
@@ -158,6 +160,64 @@ BEGIN
   ) THEN
     RAISE EXCEPTION
       'account-management RPC still executable by anon — migration 056 did not apply';
+  END IF;
+
+  -- 058. Supabase no longer grants access to new tables by default, so
+  -- a migration that adds a table and forgets its GRANTs produces a
+  -- table the app cannot read. Every table needs service_role; every
+  -- table needs signed-in SELECT unless it is listed as server-only.
+  SELECT string_agg(c.relname, ', ') INTO missing
+  FROM pg_class c
+  WHERE c.relnamespace = 'public'::regnamespace
+    AND c.relkind IN ('r', 'p')
+    AND NOT (
+      has_table_privilege('service_role', c.oid, 'SELECT')
+      AND has_table_privilege('service_role', c.oid, 'INSERT')
+      AND has_table_privilege('service_role', c.oid, 'UPDATE')
+      AND has_table_privilege('service_role', c.oid, 'DELETE')
+    );
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'service_role is missing grants on: %', missing;
+  END IF;
+
+  SELECT string_agg(c.relname, ', ') INTO missing
+  FROM pg_class c
+  WHERE c.relnamespace = 'public'::regnamespace
+    AND c.relkind IN ('r', 'p')
+    AND c.relname NOT IN ('mbowazap_events')
+    AND NOT has_table_privilege('authenticated', c.oid, 'SELECT');
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'authenticated cannot SELECT: %', missing;
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.mbowazap_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.notifications', 'UPDATE') THEN
+    RAISE EXCEPTION 'a grant restricted by migration 027/047 was widened';
+  END IF;
+
+  -- A SELECT policy open to anon on storage.objects lets anyone list
+  -- every account's files. Public buckets do not need one.
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'storage' AND tablename = 'objects'
+      AND cmd IN ('SELECT', 'ALL')
+      AND roles && ARRAY['public', 'anon']::name[]
+  ) THEN
+    RAISE EXCEPTION 'storage.objects is listable by anon — migration 058 did not apply';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('INSERT', 'ALL')
+  ) THEN
+    RAISE EXCEPTION 'profiles accepts direct INSERTs — migration 058 did not apply';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'public.accounts'::regclass AND tgname = 'enforce_account_owner_column'
+  ) THEN
+    RAISE EXCEPTION 'accounts.owner_user_id is unguarded — migration 058 did not apply';
   END IF;
 
   RAISE NOTICE 'schema verification passed';
