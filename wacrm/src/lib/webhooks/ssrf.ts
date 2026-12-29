@@ -92,16 +92,18 @@ export function isPrivateOrReservedIp(ip: string): boolean {
 }
 
 /**
- * True if `rawUrl`'s host resolves only to publicly-routable
- * address(es). Returns false for a malformed URL, an obvious internal
- * name (`localhost`, `*.local`, `*.internal`), a literal private IP, or
- * a hostname that resolves to any private/reserved address.
+ * True if `rawUrl` is an http(s) URL without embedded credentials whose
+ * host resolves only to publicly-routable address(es). Returns false for a
+ * malformed URL, an obvious internal name (`localhost`, `*.local`,
+ * `*.internal`, `*.home.arpa`), a literal private IP, or a hostname that
+ * resolves to any private/reserved address.
  */
 export async function isDeliverableUrl(rawUrl: string): Promise<boolean> {
   let host: string;
   try {
     const url = new URL(rawUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (url.username || url.password) return false;
     host = url.hostname.replace(/^\[|\]$/g, '');
   } catch {
     return false;
@@ -114,7 +116,8 @@ export async function isDeliverableUrl(rawUrl: string): Promise<boolean> {
     lower === 'localhost' ||
     lower.endsWith('.localhost') ||
     lower.endsWith('.local') ||
-    lower.endsWith('.internal')
+    lower.endsWith('.internal') ||
+    lower.endsWith('.home.arpa')
   ) {
     return false;
   }

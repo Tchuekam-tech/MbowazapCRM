@@ -162,7 +162,32 @@ BEGIN
       'account-management RPC still executable by anon — migration 056 did not apply';
   END IF;
 
-  -- 058. Supabase no longer grants access to new tables by default, so
+  -- 058 locks profiles INSERT, accounts.owner_user_id, direct invitation RPC
+  -- execution, and adds atomic promo coupon redemption + jarvis run lock.
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'profiles'
+      AND policyname = 'profiles_insert'
+  ) THEN
+    RAISE EXCEPTION 'profiles_insert policy still exists — migration 058 did not apply';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname IN ('peek_invitation', 'redeem_invitation', 'redeem_invitation_for_user', 'redeem_promo_coupon')
+      AND (has_function_privilege('anon', oid, 'EXECUTE')
+           OR has_function_privilege('authenticated', oid, 'EXECUTE'))
+  ) THEN
+    RAISE EXCEPTION 'invitation or coupon RPC still executable by anon/authenticated — migration 058 did not apply';
+  END IF;
+
+  IF to_regclass('public.idx_jarvis_runs_one_running') IS NULL THEN
+    RAISE EXCEPTION 'idx_jarvis_runs_one_running is missing — migration 058 did not apply';
+  END IF;
+
+  -- 059. Supabase no longer grants access to new tables by default, so
   -- a migration that adds a table and forgets its GRANTs produces a
   -- table the app cannot read. Every table needs service_role; every
   -- table needs signed-in SELECT unless it is listed as server-only.
@@ -203,7 +228,7 @@ BEGIN
       AND cmd IN ('SELECT', 'ALL')
       AND roles && ARRAY['public', 'anon']::name[]
   ) THEN
-    RAISE EXCEPTION 'storage.objects is listable by anon — migration 058 did not apply';
+    RAISE EXCEPTION 'storage.objects is listable by anon — migration 059 did not apply';
   END IF;
 
   IF EXISTS (
@@ -215,25 +240,25 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
-    WHERE tgrelid = 'public.accounts'::regclass AND tgname = 'enforce_account_owner_column'
+    WHERE tgrelid = 'public.accounts'::regclass AND tgname = 'enforce_account_owner_immutable'
   ) THEN
     RAISE EXCEPTION 'accounts.owner_user_id is unguarded — migration 058 did not apply';
   END IF;
 
-  -- 059. Without the lease, "Resume" can double-send a live campaign.
+  -- 060. Without the lease, "Resume" can double-send a live campaign.
   IF to_regprocedure('public.hold_broadcast_delivery(uuid,integer)') IS NULL
      OR has_function_privilege('anon', 'public.hold_broadcast_delivery(uuid,integer)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.hold_broadcast_delivery(uuid,integer)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'hold_broadcast_delivery missing or mis-privileged — migration 059 did not apply';
+    RAISE EXCEPTION 'hold_broadcast_delivery missing or mis-privileged — migration 060 did not apply';
   END IF;
 
-  -- 060. Server-only atomic saves for the automation and flow editors.
+  -- 061. Server-only atomic saves for the automation and flow editors.
   IF to_regprocedure('public.replace_automation_steps(uuid,jsonb)') IS NULL
      OR to_regprocedure('public.replace_flow_nodes(uuid,jsonb)') IS NULL
      OR has_function_privilege('authenticated', 'public.replace_automation_steps(uuid,jsonb)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE')
      OR NOT has_function_privilege('service_role', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'atomic save functions missing or mis-privileged — migration 060 did not apply';
+    RAISE EXCEPTION 'atomic save functions missing or mis-privileged — migration 061 did not apply';
   END IF;
 
   RAISE NOTICE 'schema verification passed';

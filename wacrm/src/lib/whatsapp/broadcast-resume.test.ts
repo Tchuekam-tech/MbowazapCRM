@@ -92,7 +92,7 @@ describe('claimBroadcastDelivery', () => {
     );
   });
 
-  it('keeps off a campaign a browser tab is still sending (migration 059)', async () => {
+  it('keeps off a campaign a browser tab is still sending (migration 060)', async () => {
     const calls: ClaimCall[] = [];
     await claimBroadcastDelivery(
       claimDb([{ id: 'bc-1' }], calls),

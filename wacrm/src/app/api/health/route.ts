@@ -23,10 +23,32 @@ function hasValidCronSecret(request: NextRequest): boolean {
  * Pass `?deep=1` with `x-cron-secret` for full dependency probes.
  */
 export async function GET(request: NextRequest) {
-  const mem = process.memoryUsage();
-  const base = {
+  const publicBase = {
     ok: true,
     service: 'wacrm',
+    timestamp: new Date().toISOString(),
+  };
+
+  const deepRequested = request.nextUrl.searchParams.get('deep') === '1';
+  const authorized = hasValidCronSecret(request);
+
+  if (!deepRequested) {
+    return NextResponse.json(publicBase, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
+  if (!authorized) {
+    return NextResponse.json(
+      { ...publicBase, deep: 'unauthorized' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const mem = process.memoryUsage();
+  const base = {
+    ...publicBase,
     uptimeSeconds: Math.round(process.uptime()),
     memoryMb: {
       rss: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
@@ -34,22 +56,7 @@ export async function GET(request: NextRequest) {
       heapTotal: Math.round((mem.heapTotal / 1024 / 1024) * 10) / 10,
     },
     cache: serverCache.stats(),
-    timestamp: new Date().toISOString(),
   };
-
-  if (request.nextUrl.searchParams.get('deep') !== '1') {
-    return NextResponse.json(base, {
-      status: 200,
-      headers: { 'Cache-Control': 'no-store' },
-    });
-  }
-
-  if (!hasValidCronSecret(request)) {
-    return NextResponse.json(
-      { ...base, deep: 'unauthorized' },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
 
   const checks: Record<string, unknown> = {};
 

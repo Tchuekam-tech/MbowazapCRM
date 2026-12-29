@@ -1202,6 +1202,7 @@ export async function getMediaUrl(
 export interface DownloadMediaArgs {
   downloadUrl: string
   accessToken: string
+  maxBytes?: number
 }
 
 /**
@@ -1211,15 +1212,51 @@ export interface DownloadMediaArgs {
 export async function downloadMedia(
   args: DownloadMediaArgs
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const { downloadUrl, accessToken } = args
+  const { downloadUrl, accessToken, maxBytes = 25 * 1024 * 1024 } = args
   const response = await fetch(downloadUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok) {
     throw new Error(`Media download failed: ${response.status}`)
   }
+  const contentLengthRaw = response.headers.get('content-length')
+  if (contentLengthRaw) {
+    const declared = Number(contentLengthRaw)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new Error(`Media download exceeds maximum size (${maxBytes} bytes)`)
+    }
+  }
   const contentType =
     response.headers.get('content-type') || 'application/octet-stream'
+
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          total += value.byteLength
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => {})
+            throw new Error(`Media download exceeds maximum size (${maxBytes} bytes)`)
+          }
+          chunks.push(value)
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    return { buffer: Buffer.concat(chunks, total), contentType }
+  }
+
   const buffer = Buffer.from(await response.arrayBuffer())
+  if (buffer.byteLength > maxBytes) {
+    throw new Error(`Media download exceeds maximum size (${maxBytes} bytes)`)
+  }
   return { buffer, contentType }
 }

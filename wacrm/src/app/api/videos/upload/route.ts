@@ -211,6 +211,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Reject streaming/social webpage links that return HTML instead of a raw video file
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+      const webpageHosts = [
+        'youtu.be',
+        'youtube.com',
+        'm.youtube.com',
+        'tiktok.com',
+        'vm.tiktok.com',
+        'instagram.com',
+        'facebook.com',
+        'fb.watch',
+        'vimeo.com',
+      ];
+      if (webpageHosts.some((h) => host === h || host.endsWith(`.${h}`))) {
+        return NextResponse.json(
+          {
+            error:
+              'YouTube, TikTok, Instagram, and Vimeo watch links are web pages, not direct video files. Paste a direct .mp4/.mov/.m4v file URL or download the clip and use the "Upload File" tab.',
+          },
+          { status: 400 }
+        );
+      }
+    } catch {
+      return NextResponse.json({ error: 'Invalid video URL format.' }, { status: 400 });
+    }
+
     const deliverable = await isDeliverableUrl(rawUrl);
     if (!deliverable) {
       return NextResponse.json(

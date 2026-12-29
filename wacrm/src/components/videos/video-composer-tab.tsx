@@ -219,15 +219,32 @@ export function VideoComposerTab({
         }
         res = await fetch('/api/videos/upload', { method: 'POST', body: fd });
       } else {
-        if (!importUrl.trim().startsWith('https://')) {
+        const trimmedUrl = importUrl.trim();
+        if (!trimmedUrl.startsWith('https://')) {
           toast.error('Enter a public HTTPS video URL (MP4, MOV, or M4V).');
+          return;
+        }
+        try {
+          const h = new URL(trimmedUrl).hostname.toLowerCase().replace(/^www\./, '');
+          if (
+            ['youtu.be', 'youtube.com', 'm.youtube.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'fb.watch', 'vimeo.com'].some(
+              (dom) => h === dom || h.endsWith(`.${dom}`),
+            )
+          ) {
+            toast.error(
+              'Watch-page links (YouTube/TikTok/Instagram) are HTML pages, not direct video files. Use a direct .mp4/.mov/.m4v link or switch to "Upload File".',
+            );
+            return;
+          }
+        } catch {
+          toast.error('Enter a valid HTTPS URL.');
           return;
         }
         res = await fetch('/api/videos/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            url: importUrl.trim(),
+            url: trimmedUrl,
             title: videoTitle.trim() || undefined,
             thumbnail_offset_ms: thumbOffsetMs,
           }),
@@ -538,7 +555,11 @@ export function VideoComposerTab({
                 className="font-mono text-xs"
               />
               <p className="text-[11px] text-muted-foreground">
-                Buffer downloads the video directly from this public URL and creates a reusable asset ID.
+                Must be a direct <span className="font-mono">.mp4</span>,{' '}
+                <span className="font-mono">.mov</span>, or{' '}
+                <span className="font-mono">.m4v</span> file link (not a YouTube/TikTok webpage URL). Requires a Buffer API key with{' '}
+                <span className="font-mono">assets:write</span> &amp;{' '}
+                <span className="font-mono">assets:read</span>.
               </p>
             </div>
 

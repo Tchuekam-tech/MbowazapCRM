@@ -59,8 +59,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Action not found' }, { status: 404 });
     }
 
+    // Signed-in users can only read jarvis_actions (migration 058). The
+    // role was checked above, and both updates are scoped to the account.
+    const admin = supabaseAdmin();
+
     if (decision === 'reject') {
-      const { data: rejected, error: rejErr } = await supabase
+      const { data: rejected, error: rejErr } = await admin
         .from('jarvis_actions')
         .update({
           status: 'rejected',
@@ -108,7 +112,7 @@ export async function POST(request: Request) {
     }
 
     // Atomically claim the pending action to prevent double-execution on double-click/replay.
-    const { data: claimed, error: claimErr } = await supabase
+    const { data: claimed, error: claimErr } = await admin
       .from('jarvis_actions')
       .update({
         status: 'approved',
@@ -133,7 +137,7 @@ export async function POST(request: Request) {
     }
 
     const executed = await executeJarvisAction(
-      supabaseAdmin(),
+      admin,
       accountId,
       claimed as JarvisActionRecord,
       userId

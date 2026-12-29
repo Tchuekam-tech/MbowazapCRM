@@ -9,11 +9,11 @@
 --  2. Storage: public buckets serve files by URL without any policy.
 --     The blanket SELECT policies only added the ability to LIST every
 --     account's files, to anyone holding the anon key.
---  3. profiles: no self-service INSERT. A user without a profile could
---     create one inside any account, as owner.
---  4. accounts: `owner_user_id` changes only through the ownership RPC.
---  5. redeem_invitation: never delete an account that still has
---     members or data.
+--  3. profiles: take away the INSERT / DELETE privileges as well as the
+--     policy that 058 drops.
+--  4. redeem_invitation_for_user: 058 checks a fixed list of tables
+--     before deleting the caller's old account. Check every table that
+--     references accounts instead.
 --
 -- Safe to run more than once. Every new table must add its own grants;
 -- supabase/ci/verify-schema.sql fails CI otherwise.
@@ -209,43 +209,15 @@ DROP POLICY IF EXISTS profiles_insert ON public.profiles;
 REVOKE INSERT, DELETE ON TABLE public.profiles FROM anon, authenticated;
 
 -- ------------------------------------------------------------
--- 4. Account ownership
---    accounts_update lets an admin edit the row, which included
---    pointing `owner_user_id` at themselves. transfer_account_ownership
---    runs as postgres (SECURITY DEFINER) and is unaffected — the same
---    test migration 034 uses for profiles.
--- ------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.enforce_account_owner_column()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
-     AND current_user IN ('anon', 'authenticated')
-  THEN
-    RAISE EXCEPTION
-      'owner_user_id cannot be changed directly; use transfer_account_ownership'
-      USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS enforce_account_owner_column ON public.accounts;
-CREATE TRIGGER enforce_account_owner_column
-  BEFORE UPDATE ON public.accounts
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_account_owner_column();
-
--- ------------------------------------------------------------
--- 5. redeem_invitation
+-- 4. redeem_invitation_for_user
 --    Joining deletes the caller's old account, and everything cascades
---    from it. Migration 019 checked a fixed list of tables (deals, AI
---    knowledge, API keys, marketing, Jarvis, … came later) and did not
---    check for teammates. The data check now walks every foreign key to
---    accounts, so a table added tomorrow is covered too.
+--    from it. The data check in 058 names its tables one by one, and
+--    leaves some out (deals, marketing segments, Jarvis's company
+--    profile and chat, …). Walking the foreign keys to accounts covers
+--    those, and any table added later.
 -- ------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.redeem_invitation(
+CREATE OR REPLACE FUNCTION public.redeem_invitation_for_user(
+  p_caller_id UUID,
   p_token_hash TEXT
 ) RETURNS UUID  -- the joined account_id
 LANGUAGE plpgsql
@@ -253,14 +225,13 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_caller_id UUID := auth.uid();
   v_inv account_invitations%ROWTYPE;
   v_old_account_id UUID;
   v_old_account_owner UUID;
   v_has_data BOOLEAN := FALSE;
   v_ref RECORD;
 BEGIN
-  IF v_caller_id IS NULL THEN
+  IF p_caller_id IS NULL THEN
     RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
   END IF;
 
@@ -284,7 +255,7 @@ BEGIN
   INTO v_old_account_id, v_old_account_owner
   FROM profiles p
   JOIN accounts a ON a.id = p.account_id
-  WHERE p.user_id = v_caller_id;
+  WHERE p.user_id = p_caller_id;
 
   IF v_old_account_id IS NULL THEN
     RAISE EXCEPTION 'Caller has no profile' USING ERRCODE = '42501';
@@ -295,14 +266,14 @@ BEGIN
       USING ERRCODE = '23505';
   END IF;
 
-  IF v_old_account_owner <> v_caller_id THEN
+  IF v_old_account_owner <> p_caller_id THEN
     RAISE EXCEPTION 'You are already in a shared account; sign up with a different email to join this one'
       USING ERRCODE = '23505';
   END IF;
 
   IF EXISTS (
     SELECT 1 FROM profiles
-    WHERE account_id = v_old_account_id AND user_id <> v_caller_id
+    WHERE account_id = v_old_account_id AND user_id <> p_caller_id
   ) THEN
     RAISE EXCEPTION 'Your account has other members; sign up with a different email to join this one'
       USING ERRCODE = '23505';
@@ -340,11 +311,11 @@ BEGIN
   UPDATE profiles
   SET account_id = v_inv.account_id,
       account_role = v_inv.role
-  WHERE user_id = v_caller_id;
+  WHERE user_id = p_caller_id;
 
   UPDATE account_invitations
   SET accepted_at = NOW(),
-      accepted_by_user_id = v_caller_id
+      accepted_by_user_id = p_caller_id
   WHERE id = v_inv.id;
 
   DELETE FROM accounts WHERE id = v_old_account_id;
@@ -353,4 +324,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.redeem_invitation(TEXT) OWNER TO postgres;
+ALTER FUNCTION public.redeem_invitation_for_user(UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.redeem_invitation_for_user(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.redeem_invitation_for_user(UUID, TEXT) TO service_role;

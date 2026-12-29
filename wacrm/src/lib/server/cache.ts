@@ -29,8 +29,10 @@ interface CacheEntry<T> {
 
 export class FastTtlCache {
   private readonly store = new Map<string, CacheEntry<unknown>>();
-  private readonly inflight = new Map<string, Promise<unknown>>();
+  private readonly inflight = new Map<string, { promise: Promise<unknown>; epoch: number }>();
+  private readonly swrInflight = new Map<string, Promise<unknown>>();
   private readonly maxEntries: number;
+  private epoch = 0;
   private hits = 0;
   private misses = 0;
   private coalesced = 0;
@@ -99,49 +101,66 @@ export class FastTtlCache {
     }
 
     // Serve stale value instantly while refreshing in the background.
+    // Tracked separately from `inflight` so non-SWR callers never coalesce
+    // onto an error-swallowing background refresh promise.
     if (existing && existing.staleUntil > now) {
       this.staleHits += 1;
-      if (!this.inflight.has(key)) {
+      if (!this.swrInflight.has(key)) {
+        const startEpoch = this.epoch;
         const refresh = loader()
           .then((val) => {
-            this.set(key, val, ttlMs, swrMs, nowFn());
+            if (this.epoch === startEpoch) {
+              this.set(key, val, ttlMs, swrMs, nowFn());
+            }
             return val;
           })
           .catch(() => existing.value)
           .finally(() => {
-            this.inflight.delete(key);
+            if (this.swrInflight.get(key) === refresh) {
+              this.swrInflight.delete(key);
+            }
           });
-        this.inflight.set(key, refresh);
+        this.swrInflight.set(key, refresh);
       }
       return existing.value as T;
     }
 
     // Singleflight: piggyback on an already running load for the same key.
     const pending = this.inflight.get(key);
-    if (pending) {
+    if (pending && pending.epoch === this.epoch) {
       this.coalesced += 1;
-      return pending as Promise<T>;
+      return pending.promise as Promise<T>;
     }
 
     this.misses += 1;
+    const startEpoch = this.epoch;
     const promise = loader()
       .then((val) => {
-        this.set(key, val, ttlMs, swrMs, nowFn());
+        if (this.epoch === startEpoch) {
+          this.set(key, val, ttlMs, swrMs, nowFn());
+        }
         return val;
       })
       .finally(() => {
-        this.inflight.delete(key);
+        const cur = this.inflight.get(key);
+        if (cur && cur.promise === promise) {
+          this.inflight.delete(key);
+        }
       });
 
-    this.inflight.set(key, promise);
+    this.inflight.set(key, { promise, epoch: startEpoch });
     return promise;
   }
 
   delete(key: string): void {
+    this.epoch += 1;
     this.store.delete(key);
+    this.inflight.delete(key);
+    this.swrInflight.delete(key);
   }
 
   invalidatePrefix(prefix: string): number {
+    this.epoch += 1;
     let removed = 0;
     for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
@@ -149,12 +168,20 @@ export class FastTtlCache {
         removed += 1;
       }
     }
+    for (const key of this.inflight.keys()) {
+      if (key.startsWith(prefix)) this.inflight.delete(key);
+    }
+    for (const key of this.swrInflight.keys()) {
+      if (key.startsWith(prefix)) this.swrInflight.delete(key);
+    }
     return removed;
   }
 
   clear(): void {
+    this.epoch += 1;
     this.store.clear();
     this.inflight.clear();
+    this.swrInflight.clear();
     this.hits = 0;
     this.misses = 0;
     this.coalesced = 0;

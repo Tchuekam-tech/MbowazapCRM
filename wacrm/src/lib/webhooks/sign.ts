@@ -61,8 +61,10 @@ export function verifySignatureHeader(
   const expected = createHmac('sha256', secret)
     .update(`${t}.${rawBody}`)
     .digest('hex');
-  // Constant-time compare; guard against length mismatch (timingSafeEqual
-  // throws on unequal-length buffers).
-  if (expected.length !== v1.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
+  // Constant-time compare on UTF-8 byte buffers so multibyte input never
+  // triggers a RangeError in timingSafeEqual.
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const v1Buf = Buffer.from(v1, 'utf8');
+  if (expectedBuf.length !== v1Buf.length) return false;
+  return timingSafeEqual(expectedBuf, v1Buf);
 }

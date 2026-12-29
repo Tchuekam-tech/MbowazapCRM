@@ -269,6 +269,27 @@ function validateNode(
           field: "media_url",
           message: "Send-media node needs a file (upload one before activating).",
         });
+      } else {
+        try {
+          const parsed = new URL(cfg.media_url.trim());
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+            issues.push({
+              severity: "error",
+              scope: "node",
+              node_key: node.node_key,
+              field: "media_url",
+              message: "Send-media URL must use http:// or https://.",
+            });
+          }
+        } catch {
+          issues.push({
+            severity: "error",
+            scope: "node",
+            node_key: node.node_key,
+            field: "media_url",
+            message: "Send-media URL is not a valid URL.",
+          });
+        }
       }
       // Caption cap mirrors Meta's interactive body cap; documented as a
       // hard limit in the WhatsApp Cloud API media-message reference.
@@ -304,6 +325,8 @@ function validateNode(
     case "send_buttons": {
       const cfg = node.config as {
         text?: string;
+        header_text?: string;
+        footer_text?: string;
         buttons?: Array<{
           reply_id?: string;
           title?: string;
@@ -317,6 +340,32 @@ function validateNode(
           node_key: node.node_key,
           field: "text",
           message: "Send-buttons node needs a text body.",
+        });
+      } else if (cfg.text.length > INTERACTIVE_LIMITS.bodyMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "text",
+          message: `Send-buttons text exceeds ${INTERACTIVE_LIMITS.bodyMaxLength} chars (WhatsApp limit).`,
+        });
+      }
+      if (cfg.header_text && cfg.header_text.length > INTERACTIVE_LIMITS.headerTextMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "header_text",
+          message: `Header exceeds ${INTERACTIVE_LIMITS.headerTextMaxLength} chars (WhatsApp limit).`,
+        });
+      }
+      if (cfg.footer_text && cfg.footer_text.length > INTERACTIVE_LIMITS.footerMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "footer_text",
+          message: `Footer exceeds ${INTERACTIVE_LIMITS.footerMaxLength} chars (WhatsApp limit).`,
         });
       }
       const btns = cfg.buttons ?? [];
@@ -402,6 +451,8 @@ function validateNode(
     case "send_list": {
       const cfg = node.config as {
         text?: string;
+        header_text?: string;
+        footer_text?: string;
         button_label?: string;
         sections?: Array<{
           title?: string;
@@ -421,6 +472,32 @@ function validateNode(
           field: "text",
           message: "Send-list node needs a text body.",
         });
+      } else if (cfg.text.length > INTERACTIVE_LIMITS.bodyMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "text",
+          message: `Send-list text exceeds ${INTERACTIVE_LIMITS.bodyMaxLength} chars (WhatsApp limit).`,
+        });
+      }
+      if (cfg.header_text && cfg.header_text.length > INTERACTIVE_LIMITS.headerTextMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "header_text",
+          message: `Header exceeds ${INTERACTIVE_LIMITS.headerTextMaxLength} chars (WhatsApp limit).`,
+        });
+      }
+      if (cfg.footer_text && cfg.footer_text.length > INTERACTIVE_LIMITS.footerMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "footer_text",
+          message: `Footer exceeds ${INTERACTIVE_LIMITS.footerMaxLength} chars (WhatsApp limit).`,
+        });
       }
       if (!cfg.button_label?.trim()) {
         issues.push({
@@ -430,8 +507,25 @@ function validateNode(
           field: "button_label",
           message: "Send-list needs a button label (the tap-to-expand text).",
         });
+      } else if (cfg.button_label.length > INTERACTIVE_LIMITS.buttonTitleMaxLength) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "button_label",
+          message: `Button label exceeds ${INTERACTIVE_LIMITS.buttonTitleMaxLength} chars (WhatsApp limit).`,
+        });
       }
       const sections = cfg.sections ?? [];
+      if (sections.length > INTERACTIVE_LIMITS.maxListSections) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "sections",
+          message: `Send-list allows at most ${INTERACTIVE_LIMITS.maxListSections} sections.`,
+        });
+      }
       const totalRows = sections.reduce(
         (sum, s) => sum + (s.rows?.length ?? 0),
         0,

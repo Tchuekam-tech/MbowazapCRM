@@ -34,6 +34,13 @@ vi.mock("./admin-client", () => {
       // ownership guard / condition read
       return { data: state.owned, error: null };
     }
+    if (table === "conversations") {
+      const idFilter = ops.filters.find(([, col]) => col === "id");
+      if (idFilter && state.owned) {
+        return { data: { id: String(idFilter[2]) }, error: null };
+      }
+      return { data: null, error: null };
+    }
     if (table === "custom_fields") {
       // account-scoped ownership lookup for a custom field definition
       return { data: state.ownedCustomField, error: null };

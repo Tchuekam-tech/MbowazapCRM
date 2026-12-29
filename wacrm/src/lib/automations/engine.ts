@@ -113,6 +113,28 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
       }
     }
 
+    // Also validate any caller-supplied context.conversation_id against this
+    // account (and contact) so POST /api/automations/engine cannot inject
+    // bot messages into another tenant's conversation.
+    if (input.context?.conversation_id) {
+      let convQuery = db
+        .from('conversations')
+        .select('id')
+        .eq('id', input.context.conversation_id)
+        .eq('account_id', input.accountId)
+      if (input.contactId) {
+        convQuery = convQuery.eq('contact_id', input.contactId)
+      }
+      const { data: ownedConv, error: convErr } = await convQuery.maybeSingle()
+      if (convErr || !ownedConv) {
+        console.warn(
+          '[automations] conversation not in account/contact, refusing dispatch',
+          input.context.conversation_id,
+        )
+        return
+      }
+    }
+
     const { data: automations, error } = await db
       .from('automations')
       .select('*')
@@ -537,7 +559,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
               if (bNum) return 1
               return a.localeCompare(b)
             })
-            .map((k) => String(cfg.variables![k]))
+            .map((k) => interpolate(String(cfg.variables![k]), args))
         : []
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
@@ -607,15 +629,21 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
       let agentId = cfg.agent_id
       if (cfg.mode === 'round_robin') {
-        // Pick any member of the account. The existing implementation
-        // only ever returned the automation's author; preserving that
-        // shape until a real round-robin algorithm replaces it.
         const { data: profiles } = await db
           .from('profiles')
           .select('user_id')
           .eq('account_id', args.automation.account_id)
           .limit(1)
         agentId = profiles?.[0]?.user_id
+      } else if (agentId) {
+        // Verify the target agent is a member of this account.
+        const { data: member } = await db
+          .from('profiles')
+          .select('user_id')
+          .eq('account_id', args.automation.account_id)
+          .eq('user_id', agentId)
+          .maybeSingle()
+        if (!member) throw new Error('assign_conversation: agent not in account')
       }
       if (!agentId) return 'no agent resolved'
       const { error } = await db
@@ -684,11 +712,23 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'create_deal': {
       const cfg = step.step_config as CreateDealStepConfig
       if (!cfg.pipeline_id || !cfg.stage_id) throw new Error('create_deal needs pipeline + stage')
-      // Match the account's configured default currency rather than
-      // the static `deals.currency` DB default — keeps automation-
-      // created deals consistent with the one-currency-per-account
-      // rule (issue #218). Fall back to USD if the row is somehow
-      // missing the value (pre-021 forks).
+      // Verify pipeline and stage belong to this account so service-role
+      // writes cannot attach foreign pipeline/stage UUIDs.
+      const { data: ownedPipeline } = await db
+        .from('pipelines')
+        .select('id')
+        .eq('id', cfg.pipeline_id)
+        .eq('account_id', args.automation.account_id)
+        .maybeSingle()
+      if (!ownedPipeline) throw new Error('create_deal: pipeline not in account')
+      const { data: ownedStage } = await db
+        .from('pipeline_stages')
+        .select('id')
+        .eq('id', cfg.stage_id)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .maybeSingle()
+      if (!ownedStage) throw new Error('create_deal: stage not in pipeline')
+
       const { data: acct } = await db
         .from('accounts')
         .select('default_currency')
@@ -725,8 +765,11 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       )?.[1]
       // Placeholders carry customer-typed text. In a JSON body it has to
       // be escaped, or a quote in a message breaks the payload — or adds
-      // fields of the sender's choosing.
-      const isJson = !contentType || /json/i.test(contentType)
+      // fields of the sender's choosing. Without a Content-Type of its own
+      // the template says which it is: JSON, or plain text left as typed.
+      const isJson = contentType
+        ? /json/i.test(contentType)
+        : /^\s*[{["]/.test(cfg.body_template ?? '')
       const body = cfg.body_template
         ? interpolate(
             cfg.body_template,
@@ -780,7 +823,20 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
  */
 async function resolveConversationId(args: ExecuteArgs): Promise<string> {
   const fromCtx = args.context.conversation_id
-  if (fromCtx) return fromCtx
+  if (fromCtx) {
+    // Defense in depth: verify the conversation belongs to this account (and contact).
+    let verify = supabaseAdmin()
+      .from('conversations')
+      .select('id')
+      .eq('id', fromCtx)
+      .eq('account_id', args.automation.account_id)
+    if (args.contactId) {
+      verify = verify.eq('contact_id', args.contactId)
+    }
+    const { data: owned } = await verify.maybeSingle()
+    if (owned?.id) return owned.id as string
+    throw new Error('cannot send: conversation does not belong to this account')
+  }
   if (!args.contactId) throw new Error('cannot resolve conversation: no contact')
   const { data, error } = await supabaseAdmin()
     .from('conversations')
@@ -893,8 +949,29 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'contact_field': {
       if (!args.contactId || !cfg.operand) return false
-      // Scope to the account so the condition can't be turned into a
-      // cross-tenant read oracle via the service-role client.
+      if (cfg.operand.startsWith('custom:')) {
+        const customFieldId = cfg.operand.slice('custom:'.length)
+        if (!customFieldId) return false
+        const { data: field } = await db
+          .from('custom_fields')
+          .select('id')
+          .eq('id', customFieldId)
+          .eq('account_id', args.automation.account_id)
+          .maybeSingle()
+        if (!field) return false
+        const { data: cv } = await db
+          .from('contact_custom_values')
+          .select('value')
+          .eq('contact_id', args.contactId)
+          .eq('custom_field_id', customFieldId)
+          .maybeSingle()
+        const val = (cv as { value?: string | null } | null)?.value
+        return val != null && String(val) === String(cfg.value ?? '')
+      }
+      const ALLOWED_CONTACT_FIELDS = new Set(['name', 'email', 'phone', 'company'])
+      if (!ALLOWED_CONTACT_FIELDS.has(cfg.operand)) return false
+      // Scope to the account + allowlisted column so PostgREST select syntax
+      // cannot be injected via `cfg.operand`.
       const { data } = await db
         .from('contacts')
         .select(cfg.operand)

@@ -27,6 +27,19 @@ vi.mock("./admin-client", () => {
     if (table === "flow_runs") return h.state.activeRuns;
     if (table === "flows") return h.state.flows;
     if (table === "flow_nodes") return h.state.nodes;
+    if (table === "conversations") {
+      return [
+        {
+          id: "conv-1",
+          account_id: "acct-1",
+          automation_state: "active",
+          automation_version: 1,
+          ai_autoreply_disabled: false,
+          ai_paused_until: null,
+          assigned_agent_id: null,
+        },
+      ];
+    }
     return [];
   }
 

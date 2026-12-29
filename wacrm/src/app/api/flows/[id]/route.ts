@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { validateFlowForActivation } from '@/lib/flows/validate'
+import { isHttpOrHttpsUrl } from '@/lib/safe-url'
+import type { FlowNodeType } from '@/lib/flows/types'
 
 /**
  * GET   /api/flows/[id]  — fetch one flow with its nodes.
@@ -115,9 +118,87 @@ export async function PUT(
 
   const admin = supabaseAdmin()
 
+  // Validate node payloads up front before any destructive delete-then-insert:
+  // reject duplicate node_keys and unsafe media_url schemes, and if the flow is
+  // currently `active`, ensure the updated graph still passes activation checks.
+  const { data: existingFlow } = await admin
+    .from('flows')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+
+  if (!existingFlow) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
+  if (body.nodes !== undefined) {
+    const seenKeys = new Set<string>()
+    for (const n of body.nodes) {
+      const k = typeof n.node_key === 'string' ? n.node_key.trim() : ''
+      if (!k) {
+        return NextResponse.json({ error: 'Every node requires a non-empty node_key' }, { status: 400 })
+      }
+      if (seenKeys.has(k)) {
+        return NextResponse.json({ error: `Duplicate node_key "${k}"` }, { status: 400 })
+      }
+      seenKeys.add(k)
+      if (n.node_type === 'send_media') {
+        const mediaUrl = typeof n.config?.media_url === 'string' ? n.config.media_url.trim() : ''
+        if (mediaUrl && !isHttpOrHttpsUrl(mediaUrl)) {
+          return NextResponse.json(
+            { error: `Invalid media_url on node "${k}" — must use http:// or https://` },
+            { status: 400 },
+          )
+        }
+      }
+    }
+  }
+
+  if (existingFlow.status === 'active') {
+    const existingNodes =
+      body.nodes !== undefined
+        ? body.nodes
+        : ((
+            await admin
+              .from('flow_nodes')
+              .select('node_key, node_type, config')
+              .eq('flow_id', id)
+          ).data ?? [])
+    const candidateFlow = {
+      name: body.name !== undefined ? body.name.trim() : (existingFlow.name as string),
+      trigger_type: (body.trigger_type ?? existingFlow.trigger_type) as
+        | 'keyword'
+        | 'first_inbound_message'
+        | 'manual',
+      trigger_config: (body.trigger_config ?? existingFlow.trigger_config ?? {}) as Record<string, unknown>,
+      entry_node_id:
+        body.entry_node_id !== undefined
+          ? body.entry_node_id
+          : (existingFlow.entry_node_id as string | null),
+    }
+    const validationIssues = validateFlowForActivation(
+      candidateFlow,
+      existingNodes.map((n) => ({
+        node_key: n.node_key,
+        node_type: n.node_type as FlowNodeType,
+        config: (n.config ?? {}) as Record<string, unknown>,
+      })),
+    )
+    const validationErrors = validationIssues.filter((i) => i.severity === 'error')
+    if (validationErrors.length > 0) {
+      return NextResponse.json(
+        {
+          error: 'Active flow cannot be saved with validation errors. Pause the flow or fix the issues first.',
+          issues: validationErrors,
+        },
+        { status: 400 },
+      )
+    }
+  }
+
   // The body may not include `nodes` (a header-only save for editing the
   // trigger config without touching the graph). When it does, save the
-  // graph first and in one transaction (migration 060): if a node is
+  // graph first and in one transaction (migration 061): if a node is
   // rejected, nothing changes.
   if (body.nodes !== undefined) {
     const { error: nodesErr } = await admin.rpc('replace_flow_nodes', {

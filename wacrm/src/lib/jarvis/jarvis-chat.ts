@@ -805,7 +805,8 @@ export async function handleJarvisCommandMessage(
   ) {
     const proposals = buildDeterministicProposals(snapshot, profile).slice(0, 3);
     for (const p of proposals) {
-      const { data: inserted } = await db
+      // workDb: signed-in users cannot write jarvis_actions (migration 058).
+      const { data: inserted } = await workDb
         .from('jarvis_actions')
         .insert({
           account_id: accountId,

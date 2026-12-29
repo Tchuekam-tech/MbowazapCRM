@@ -78,7 +78,7 @@ export function toErrorResponse(err: unknown): NextResponse {
     return NextResponse.json(
       {
         error:
-          "Required database migrations (049–053) have not been applied to this Supabase project yet. Run wacrm/supabase/APPLY_TO_PRODUCTION_047_TO_053.sql in your Supabase SQL Editor.",
+          "Required database migrations have not been applied to this database yet. Please apply pending migrations and retry.",
         code: "MIGRATION_REQUIRED",
       },
       { status: 503 },

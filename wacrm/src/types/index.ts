@@ -471,7 +471,7 @@ export interface Broadcast {
   delivery_locked_at?: string | null;
   /**
    * Renewed by the browser tab while it sends; the campaign is live
-   * until this passes. Added in migration 059.
+   * until this passes. Added in migration 060.
    */
   delivery_lease_expires_at?: string | null;
   created_at: string;

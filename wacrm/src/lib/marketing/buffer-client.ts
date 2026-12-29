@@ -813,11 +813,16 @@ export function createBufferClient(opts: BufferClientOptions) {
       }
 
       if (res.status === 401 || res.status === 403) {
-        throw new BufferApiError(
-          'unauthorized',
-          'Buffer rejected the upload key. Ensure your Buffer Personal API key has assets:write access.',
-          res.status
-        );
+        const errPayload = (await res.json().catch(() => null)) as {
+          error?: string;
+          message?: string;
+        } | null;
+        const detail = errPayload?.error || errPayload?.message;
+        const msg =
+          res.status === 403
+            ? `Buffer denied video upload (403 — missing API key scopes). Generate a new Buffer API key with assets:write and assets:read enabled, then update your key.${detail ? ` (${detail})` : ''}`
+            : `Buffer rejected your API key (401). Update your Buffer Personal API key.${detail ? ` (${detail})` : ''}`;
+        throw new BufferApiError('unauthorized', msg, res.status);
       }
       if (res.status === 429) {
         throw new BufferApiError(
@@ -948,11 +953,16 @@ export function createBufferClient(opts: BufferClientOptions) {
       }
 
       if (res.status === 401 || res.status === 403) {
-        throw new BufferApiError(
-          'unauthorized',
-          'Buffer rejected the URL upload request. Check your API key scopes.',
-          res.status
-        );
+        const errPayload = (await res.json().catch(() => null)) as {
+          error?: string;
+          message?: string;
+        } | null;
+        const detail = errPayload?.error || errPayload?.message;
+        const msg =
+          res.status === 403
+            ? `Buffer denied URL video import (403 — missing API key scopes). Generate a new Buffer API key with assets:write and assets:read enabled, then click "API Key" to update it.${detail ? ` (${detail})` : ''}`
+            : `Buffer rejected your API key (401). Update your Buffer Personal API key.${detail ? ` (${detail})` : ''}`;
+        throw new BufferApiError('unauthorized', msg, res.status);
       }
       if (res.status === 429) {
         throw new BufferApiError(

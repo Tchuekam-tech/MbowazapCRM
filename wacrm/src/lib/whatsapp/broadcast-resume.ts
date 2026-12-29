@@ -69,7 +69,7 @@ function scopeStatuses(scope: ResumeScope): string[] {
  * as "not yours to run".
  *
  * Also refused while a browser tab is still sending: the wizard's loop
- * renews `delivery_lease_expires_at` (migration 059) as it goes, and the
+ * renews `delivery_lease_expires_at` (migration 060) as it goes, and the
  * lease lapses a few minutes after the tab stops.
  */
 export async function claimBroadcastDelivery(
