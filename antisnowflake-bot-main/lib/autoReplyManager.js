@@ -825,7 +825,12 @@ Never send catalog images if catalogImagesSent is true.`;
         }
 
         // Note: sock.sendMessage already acquires the global send slot in index.js
-        await sock.sendMessage(chatId, { text: replyText }, { quoted: message, _origin: 'davila' });
+        try {
+            await sock.sendMessage(chatId, { text: replyText }, { quoted: message, _origin: 'davila' });
+        } catch (sendErr) {
+            console.warn(`[AutoReply] Quoted send failed for ${senderId.split('@')[0]} (${sendErr?.message || sendErr}); retrying direct send...`);
+            await sock.sendMessage(chatId, { text: replyText }, { _origin: 'davila' });
+        }
 
         // Track bot response for security checks
         await securityManager.recordBotResponse(sock, senderId, senderName, activeSettings);
@@ -910,7 +915,13 @@ Never send catalog images if catalogImagesSent is true.`;
         }
 
     } catch (err) {
-        console.error('[AutoReply] AI failure:', err.message);
+        console.error(
+            '[AutoReply] AI/send failure:',
+            err?.message || err,
+            err?.output?.statusCode ? `(status=${err.output.statusCode})` : '',
+            err?.data ? `data=${JSON.stringify(err.data)}` : '',
+            err?.stack ? `\n${String(err.stack).split('\n').slice(0, 4).join('\n')}` : ''
+        );
         if (runHandle.cancelled || !isDavilaAllowed(sock, senderId)) {
             console.log(`[AutoReply] ⏸️ Davila error suppressed because takeover/cancellation is active for ${senderId.split('@')[0]}.`);
             return;
@@ -919,11 +930,11 @@ Never send catalog images if catalogImagesSent is true.`;
             await safePresence(sock, 'available', chatId);
             await sock.sendMessage(chatId, {
                 text: activeSettings.autoReplyMessage || "hey, got your message — let me check on that and get back to you 👍"
-            }, { quoted: message, _origin: 'davila' });
+            }, { _origin: 'davila' });
 
             await securityManager.recordBotResponse(sock, senderId, senderName, activeSettings);
         } catch (fallbackErr) {
-            console.error('[AutoReply] Fallback also failed:', fallbackErr.message);
+            console.error('[AutoReply] Fallback also failed:', fallbackErr?.message || fallbackErr);
         }
     } finally {
         bridgeState.unregisterActiveDavilaRun(contactKey, runHandle, sessionScope);

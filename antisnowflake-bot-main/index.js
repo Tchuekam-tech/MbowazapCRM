@@ -196,7 +196,7 @@ async function getWaVersion() {
         // version file can lag WhatsApp by months while still reporting that
         // it is the latest Baileys version, which can make WhatsApp reject a
         // new pairing socket before it emits a QR.
-        const web = await fetchLatestWaWebVersion({ timeout: WA_VERSION_TIMEOUT_MS, httpsAgent: ipv4Agent });
+        const web = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(WA_VERSION_TIMEOUT_MS) });
         if (web.isLatest) {
             latestWaVersion = web.version;
             latestWaVersionFetchedAt = Date.now();
@@ -206,7 +206,7 @@ async function getWaVersion() {
 
         // Fall back to Baileys' published revision when web.whatsapp.com is
         // unavailable. Retry the live source sooner after using a fallback.
-        const baileys = await fetchLatestBaileysVersion({ timeout: WA_VERSION_TIMEOUT_MS, httpsAgent: ipv4Agent });
+        const baileys = await fetchLatestBaileysVersion({ signal: AbortSignal.timeout(WA_VERSION_TIMEOUT_MS) });
         latestWaVersion = baileys.version || web.version;
         latestWaVersionFetchedAt = Date.now() - WA_VERSION_CACHE_TTL_MS + WA_VERSION_FALLBACK_RETRY_MS;
         console.log(chalk.yellow(`[wa-version] Fallback Baileys version: ${latestWaVersion.join('.')}`));
@@ -491,7 +491,6 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
         // "Ubuntu" keeps WEB_BROWSER while "Chrome" aligns PlatformType.CHROME across
         // both generateRegistrationNode and requestPairingCode.
         browser: Browsers.ubuntu("Chrome"),
-        printQRInTerminal: false,
         auth: {
             creds: state.creds,
             keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "fatal" }).child({ level: "fatal" })),
@@ -593,7 +592,44 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
             if (sendOptions?.messageId && typeof trackBotSentId === 'function') {
                 trackBotSentId(sendOptions.messageId);
             }
-            const result = await originalSendMessage(targetJid, content, sendOptions);
+            let result;
+            try {
+                result = await originalSendMessage(targetJid, content, sendOptions);
+            } catch (sendErr) {
+                const errMsg = String(sendErr?.message || '');
+                const errCode = sendErr?.output?.statusCode || sendErr?.data;
+                const isBadReq = errMsg.includes('bad-request') || errCode === 400;
+                if (isBadReq && typeof targetJid === 'string' && !targetJid.endsWith('@g.us')) {
+                    // Fallback: swap between @s.whatsapp.net and @lid (and drop quoted metadata)
+                    // if WhatsApp rejects the primary JID representation with 400 bad-request.
+                    let altJid = null;
+                    if (targetJid.endsWith('@s.whatsapp.net')) {
+                        const mappedLid =
+                            bridgeState.getLidForPhone(targetJid, phoneNumber) ||
+                            (await XeonBotInc.signalRepository?.lidMapping?.getLIDForPN?.(targetJid).catch(() => null));
+                        if (mappedLid) {
+                            altJid = String(mappedLid).includes('@') ? String(mappedLid) : `${mappedLid}@lid`;
+                        }
+                    } else if (targetJid.endsWith('@lid')) {
+                        const mappedPn =
+                            bridgeState.getPhoneForLid(targetJid, phoneNumber) ||
+                            (await XeonBotInc.signalRepository?.lidMapping?.getPNForLID?.(targetJid).catch(() => null));
+                        if (mappedPn) {
+                            altJid = String(mappedPn).includes('@') ? String(mappedPn) : `${mappedPn}@s.whatsapp.net`;
+                        }
+                    }
+                    const retryJid = altJid && altJid !== targetJid ? altJid : targetJid;
+                    const { quoted: _dropQuoted, ...retryOpts } = sendOptions || {};
+                    if (retryJid !== targetJid || sendOptions?.quoted) {
+                        console.warn(`[send] Primary send to ${targetJid} failed (${errMsg}); retrying via ${retryJid} without quote...`);
+                        result = await originalSendMessage(retryJid, content, retryOpts);
+                    } else {
+                        throw sendErr;
+                    }
+                } else {
+                    throw sendErr;
+                }
+            }
             if (result?.key?.id) {
                 if (typeof trackBotSentId === 'function') {
                     trackBotSentId(result.key.id);
@@ -780,10 +816,11 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
 
             if (typeof resetAntiBanState === 'function') resetAntiBanState();
 
-            // Seed LID <-> PN mappings from cached store contacts
+            // Seed LID <-> PN mappings from cached store contacts (both bridgeState and Baileys v7 lidMapping)
             try {
                 const selfPhone = numberFromJid(XeonBotInc.user?.id || XeonBotInc.authState?.creds?.me?.id) || phoneNumber;
                 const selfLid = numberFromJid(XeonBotInc.user?.lid || XeonBotInc.authState?.creds?.me?.lid);
+                const lidPairs = [];
                 for (const c of Object.values(store?.contacts || {})) {
                     if (!c || typeof c !== 'object') continue;
                     const candidates = [c.id, c.jid, c.pnJid, c.lid, c.lidJid, c.phoneNumber ? `${String(c.phoneNumber).replace(/[^0-9]/g, '')}@s.whatsapp.net` : null].filter(Boolean);
@@ -791,7 +828,11 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
                     const pnCandidate = candidates.find(x => String(x).endsWith('@s.whatsapp.net'));
                     if (lidCandidate && pnCandidate) {
                         bridgeState.registerLidPhoneMapping(lidCandidate, pnCandidate, { selfPhone, selfLid });
+                        lidPairs.push({ lid: lidCandidate, pn: pnCandidate });
                     }
+                }
+                if (lidPairs.length > 0 && XeonBotInc.signalRepository?.lidMapping?.storeLIDPNMappings) {
+                    await XeonBotInc.signalRepository.lidMapping.storeLIDPNMappings(lidPairs).catch(() => {});
                 }
             } catch (_) {}
 
@@ -1017,8 +1058,14 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
                 }
             }
 
-            // 4. BAD SESSION (Code 500) - Attempt auto-heal from creds.json.bak
+            // 4. TRANSIENT STREAM ERROR (e.g. "Stream Errored (ack)") vs BAD SESSION (Code 500)
+            // Do NOT overwrite live creds.json or wipe the session on transient stream ack errors.
             if (statusCode === DisconnectReason.badSession || statusCode === 500) {
+                if (/stream errored/i.test(reason)) {
+                    console.warn(chalk.yellow(`[reconnect] [${phoneNumber}] Transient stream error (500: ${reason}). Reconnecting in 3s without altering credentials...`));
+                    scheduleReconnect(phoneNumber, 3000);
+                    return;
+                }
                 console.warn(chalk.yellow(`[reconnect] [${phoneNumber}] Bad session detected (500). Checking backup credentials...`));
                 const backupCreds = path.join(sessionDir, 'creds.json.bak');
                 const mainCreds = path.join(sessionDir, 'creds.json');

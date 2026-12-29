@@ -34,9 +34,9 @@ const activePairingSessions = new Map();
 
 async function resolveWaVersion() {
     try {
-        const web = await fetchLatestWaWebVersion({ timeout: WA_VERSION_TIMEOUT_MS, httpsAgent: ipv4Agent });
+        const web = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(WA_VERSION_TIMEOUT_MS) });
         if (web?.isLatest && web.version) return web.version;
-        const baileys = await fetchLatestBaileysVersion({ timeout: WA_VERSION_TIMEOUT_MS, httpsAgent: ipv4Agent });
+        const baileys = await fetchLatestBaileysVersion({ signal: AbortSignal.timeout(WA_VERSION_TIMEOUT_MS) });
         return baileys?.version || web?.version;
     } catch (_) {
         return undefined;
@@ -79,7 +79,6 @@ function makeSocketOptions(state, version) {
             creds: state.creds,
             keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'fatal' })),
         },
-        printQRInTerminal: false,
         connectTimeoutMs: 60_000,
         keepAliveIntervalMs: 20_000,
         defaultQueryTimeoutMs: undefined,

@@ -344,6 +344,9 @@ async function handleMessages(sock, messageUpdate, printLog) {
                 const lidJid = candidates.find(j => String(j).endsWith('@lid'));
                 if (lidJid && phoneJid) {
                     bridgeState.registerLidPhoneMapping(lidJid, phoneJid, { selfPhone, selfLid, session: selfPhone });
+                    try {
+                        sock?.signalRepository?.lidMapping?.storeLIDPNMappings?.([{ lid: lidJid, pn: phoneJid }]).catch(() => {});
+                    } catch (_) {}
                 }
             }
             chatId = bridgeState.resolvePreferredJid(rawChatId, selfPhone);
