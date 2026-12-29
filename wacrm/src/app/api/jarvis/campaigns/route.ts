@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account';
+import { canSendMessages } from '@/lib/auth/roles';
 import { hasServiceRoleKey, supabaseAdmin } from '@/lib/flows/admin-client';
 import {
   checkWhatsAppSendReadiness,
@@ -15,8 +16,11 @@ export const maxDuration = 45;
 
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, accountId } = await getCurrentAccount();
-    const shouldTick = request.nextUrl.searchParams.get('tick') === '1';
+    const { supabase, accountId, role } = await getCurrentAccount();
+    // A tick sends messages, so it needs the same role as sending; viewers
+    // polling this page only read.
+    const shouldTick =
+      request.nextUrl.searchParams.get('tick') === '1' && canSendMessages(role);
     const workDb = hasServiceRoleKey() ? supabaseAdmin() : supabase;
 
     if (shouldTick) {
