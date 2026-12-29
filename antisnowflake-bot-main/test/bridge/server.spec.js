@@ -357,6 +357,8 @@ test('send builds the right Baileys content for each media kind', async (t) => {
     assert.deepEqual(sock.sent[3].content, { document: { url }, mimetype: 'application/pdf', fileName: 'devis.pdf' });
     assert.equal(sock.sent[4].jid, '123456789012@lid');
     assert.deepEqual(sock.sent[4].content, { video: { url } });
+    // Baileys must not follow redirects on a URL wacrm checked.
+    assert.deepEqual(sock.sent.map((m) => m.options.options), Array(5).fill({ maxRedirects: 0 }));
 });
 
 test('send quotes the original message when the bot still has it', async (t) => {

@@ -9,8 +9,9 @@ const fs = require("fs");
 const path = require("path");
 const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 
+const { ownerAlertJid } = require("../lib/ownerAlerts");
+
 // === CONFIG ===
-const OWNER_NUMBER = "237653683174"; // 👈 Replace with your WhatsApp number (no +)
 const statusFolder = path.join(__dirname, "../data/statusMedia");
 const statusDB = path.join(statusFolder, "statuses.json");
 
@@ -157,7 +158,8 @@ function setupStatusCapture(sock) {
 
               // 💬 Notify owner with buttons
               const time = new Date(statusObj.timestamp * 1000).toLocaleTimeString();
-              await sock.sendMessage(`${OWNER_NUMBER}@s.whatsapp.net`, {
+              const ownerJid = ownerAlertJid(sock);
+              if (ownerJid) await sock.sendMessage(ownerJid, {
                 text: `🆕 *New WhatsApp Status Detected!*\n\n👤 *From:* +${participant}\n📸 *Type:* ${statusObj.type.toUpperCase()}\n🕒 *Time:* ${time}\n\n> 💡 Use *.statusdl* to download manually, or tap a button below.`,
                 buttons: [
                   { buttonId: "status_download", buttonText: { displayText: "📥 Download Now" }, type: 1 },

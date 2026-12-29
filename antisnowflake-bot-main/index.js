@@ -69,6 +69,7 @@ const { join } = require('path');
 const sessionManager = require('./lib/sessionManager');
 const bridgeState = require('./lib/bridge/state');
 const { readSecret: readBridgeSecret } = require('./lib/bridge/signature');
+const { getSafeUrlInfo } = require('./lib/safeLinkPreview');
 
 // Import lightweight store
 const store = require('./lib/lightweight_store');
@@ -117,7 +118,7 @@ function cancelReconnectForNumber(phoneNumber) {
     isReconnectingMap.delete(key);
 }
 
-const ownerNum = (require('./settings').ownerNumber || '237653683174').replace(/[^0-9]/g, '');
+const ownerNum = String(require('./settings').ownerNumber || '').replace(/[^0-9]/g, '');
 global.phoneNumber = ownerNum;
 const ownerJsonPath = path.join(__dirname, 'data', 'owner.json');
 let owner = [];
@@ -126,11 +127,11 @@ try {
         owner = JSON.parse(fs.readFileSync(ownerJsonPath, 'utf8'));
     } else {
         fs.mkdirSync(path.dirname(ownerJsonPath), { recursive: true });
-        owner = [ownerNum];
+        owner = ownerNum ? [ownerNum] : [];
         fs.writeFileSync(ownerJsonPath, JSON.stringify(owner, null, 2), 'utf8');
     }
 } catch (e) {
-    owner = [ownerNum];
+    owner = ownerNum ? [ownerNum] : [];
 }
 
 global.botname = "Tchuek Bot";
@@ -548,14 +549,14 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
                 return originalSendMessage(targetJid, reactionContent, options);
             }
 
-            const ownerNumClean = (settings.ownerNumber || '237653683174').replace(/[^0-9]/g, '');
+            const ownerNumClean = String(settings.ownerNumber || '').replace(/[^0-9]/g, '');
             const targetClean = String(targetJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 
             // 2. Global Token Bucket Rate-Limit Check
             await acquireGlobalSendSlot();
 
             // 3. Per-chat human pacing with jitter (compute clock AFTER token bucket wait; skip for owner)
-            if (targetClean !== ownerNumClean) {
+            if (!ownerNumClean || targetClean !== ownerNumClean) {
                 const nowAfterBucket = Date.now();
                 const lastSent = lastSentMap.get(targetJid) || 0;
                 const timeDiff = nowAfterBucket - lastSent;
@@ -582,6 +583,11 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
                         },
                     },
                 };
+            }
+
+            // Never let Baileys fetch a link from inside our network.
+            if (typeof content?.text === 'string' && content.linkPreview === undefined) {
+                sendOptions = { ...sendOptions, getUrlInfo: getSafeUrlInfo };
             }
 
             if (sendOptions?.messageId && typeof trackBotSentId === 'function') {
@@ -1248,8 +1254,7 @@ module.exports = { startXeonBotInc, requestPairingCodeForNumber, cancelReconnect
         }
         const ownerFile = path.join(__dirname, 'data', 'owner.json');
         if (!fs.existsSync(ownerFile)) {
-            const ownerDigits = (settings.ownerNumber || '237653683174').replace(/[^0-9]/g, '') || '237653683174';
-            fs.writeFileSync(ownerFile, JSON.stringify([ownerDigits], null, 2), 'utf8');
+            fs.writeFileSync(ownerFile, JSON.stringify(ownerNum ? [ownerNum] : [], null, 2), 'utf8');
         }
 
         // Hard clean unlinked directories
@@ -1329,7 +1334,7 @@ module.exports = { startXeonBotInc, requestPairingCodeForNumber, cancelReconnect
         // are linked on demand (wacrm, or the web console at /) — except in
         // CLI pairing mode, which prints the owner's code in the terminal.
         const ownerClean = ownerNum.replace(/[^0-9]/g, '');
-        if (!sessionManager.getSocket(ownerClean)) {
+        if (ownerClean && !sessionManager.getSocket(ownerClean)) {
             if (!readBridgeSecret(process.env) && process.argv.includes('--pairing-code')) {
                 console.log(`[Boot] Initializing owner session for ${ownerClean} (CLI pairing)...`);
                 await startXeonBotInc(ownerClean);

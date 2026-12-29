@@ -523,6 +523,9 @@ function createBridgeHandler(overrides = {}) {
             // echo on messages.upsert (which can fire before sendMessage
             // resolves) is recognised as already stored by wacrm.
             const options = { messageId: d.generateMessageId(sock.user?.id) };
+            // wacrm has checked (and resolved) the media URL; a redirect
+            // here would get around that check.
+            if (cmd.mediaUrl) options.options = { maxRedirects: 0 };
             if (cmd.quotedId) {
                 let quoted = await d.loadMessage(jid, cmd.quotedId);
                 if (!quoted && jid !== rawJid) {

@@ -70,6 +70,8 @@ npm run start:pairing
 
 When running in production, the bot serves an integrated HTTP console on port `8080` (or `PORT` environment variable):
 
+The pairing, QR, config, send and disconnect routes can act as your WhatsApp number. On a hosted deployment set `DASHBOARD_TOKEN`; the console asks for it, and API callers send it as `x-dashboard-token` (or `Authorization: Bearer`). Without a token those routes only answer on the machine itself, at `http://localhost`. When `MBOWAZAP_SECRET` is set (CRM mode) they are disabled.
+
 - **Health Check & Diagnostics**: `GET /health`
 - **On-Demand Pairing Code**: `GET /pair?number=237XXXXXXXXX`
 - **Dynamic QR Code**: `GET /qr`

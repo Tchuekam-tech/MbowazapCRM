@@ -30,6 +30,8 @@ data/securityTracking.json
 data/optout_contacts.json
 data/processedIds.json
 data/warmup_state.json
+data/leads.json
+data/deleted.json
 data/bridge/
 scratch/
 *Test.js

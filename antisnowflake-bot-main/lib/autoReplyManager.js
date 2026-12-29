@@ -1,4 +1,5 @@
 const settings = require('../settings');
+const { ownerAlertJid } = require('./ownerAlerts');
 const { getAIResponse } = require('./aiProvider');
 const { getPolicyConfig } = require('./policyGuard');
 const fs = require('fs');
@@ -753,10 +754,10 @@ Never send catalog images if catalogImagesSent is true.`;
                         }
 
                         // Alert the Owner
-                        const ownerNum = (activeSettings.ownerNumber || '237653683174').replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+                        const ownerNum = ownerAlertJid(sock, activeSettings);
                         const alertMsg = `🚨 *HOT LEAD ALERT*\n\nA deal is closing or a prospect is ready to pay: ${senderId.split('@')[0]}\n\n*Name:* ${memory.name || 'Unknown'}\n*Business:* ${memory.businessType || 'Unknown'}\n*Pack:* ${memory.interestedPack || 'Unknown'}\n*Profile:* ${memory.longTermProfile || 'Unknown'}\n\n_⏸️ The AI has been paused for 10 minutes in this chat so you can intervene manually._`;
 
-                        await sock.sendMessage(ownerNum, { text: alertMsg });
+                        if (ownerNum) await sock.sendMessage(ownerNum, { text: alertMsg });
 
                         // Pause AI for 10 minutes
                         memory.aiPausedUntil = Date.now() + 10 * 60 * 1000;

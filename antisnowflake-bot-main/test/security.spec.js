@@ -1,0 +1,108 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+const { isPublicAddress, isPublicHttpUrl } = require('../lib/netGuard');
+const { getSafeUrlInfo } = require('../lib/safeLinkPreview');
+const { ownerAlertJid } = require('../lib/ownerAlerts');
+const { startHealthCheckServer, authorizeDashboard } = require('../lib/healthCheck');
+
+test('only public unicast addresses pass', () => {
+    for (const ip of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '192.168.1.1', '100.100.100.200',
+        '224.0.0.1', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:7f00:1', '::ffff:a9fe:a9fe',
+        '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '::7f00:1', 'example.com']) {
+        assert.equal(isPublicAddress(ip), false, ip);
+    }
+    for (const ip of ['8.8.8.8', '2606:4700:4700::1111', '::ffff:808:808', '64:ff9b::808:808']) {
+        assert.equal(isPublicAddress(ip), true, ip);
+    }
+});
+
+test('a name resolving to a private address is not public', async () => {
+    const lookup = async () => [{ address: '8.8.8.8' }, { address: '127.0.0.1' }];
+    assert.equal(await isPublicHttpUrl('https://sneaky.test/', lookup), false);
+    assert.equal(await isPublicHttpUrl('file:///etc/passwd'), false);
+});
+
+test('link previews never fetch private addresses', async () => {
+    const fetched = [];
+    const deps = {
+        isPublic: async (url) => !url.includes('internal'),
+        getLinkPreview: async (url) => {
+            fetched.push(url);
+            return { url, title: 'Shop', description: 'd', images: ['http://internal/secret.png'] };
+        },
+        fetchThumbnail: async (url) => {
+            fetched.push(url);
+            return Buffer.from('x');
+        },
+    };
+    assert.equal(await getSafeUrlInfo('http://internal/admin', deps), undefined);
+    assert.deepEqual(fetched, []);
+    const preview = await getSafeUrlInfo('shop.example', deps);
+    assert.equal(preview.title, 'Shop');
+    assert.equal(preview['matched-text'], 'shop.example');
+    assert.equal(preview.jpegThumbnail, undefined);
+    assert.deepEqual(fetched, ['https://shop.example']);
+});
+
+function req(headers = {}, remoteAddress = '127.0.0.1') {
+    return { headers: { host: 'localhost:8080', ...headers }, socket: { remoteAddress } };
+}
+
+test('without DASHBOARD_TOKEN only a direct local caller is allowed', () => {
+    assert.equal(authorizeDashboard(req(), {}), true);
+    assert.equal(authorizeDashboard(req({ origin: 'http://localhost:8080', 'sec-fetch-site': 'same-origin' }), {}), true);
+    // Another website in the operator's browser, including via DNS rebinding.
+    assert.equal(authorizeDashboard(req({ origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }), {}), false);
+    assert.equal(authorizeDashboard(req({ host: 'evil.example:8080' }), {}), false);
+    // Through a reverse proxy, or from the network.
+    assert.equal(authorizeDashboard(req({ 'x-forwarded-for': '1.2.3.4' }), {}), false);
+    assert.equal(authorizeDashboard(req({}, '203.0.113.9'), {}), false);
+});
+
+test('with DASHBOARD_TOKEN the token is required, wherever the caller is', () => {
+    const env = { DASHBOARD_TOKEN: 's3cret-token' };
+    assert.equal(authorizeDashboard(req(), env), false);
+    assert.equal(authorizeDashboard(req({ 'x-dashboard-token': 'wrong' }), env), false);
+    assert.equal(authorizeDashboard(req({ 'x-dashboard-token': 's3cret-token' }, '203.0.113.9'), env), true);
+    assert.equal(authorizeDashboard(req({ authorization: 'Bearer s3cret-token' }, '203.0.113.9'), env), true);
+});
+
+test('dashboard routes answer 401 without the token and 403 in CRM mode', async (t) => {
+    const saved = { token: process.env.DASHBOARD_TOKEN, secret: process.env.MBOWAZAP_SECRET };
+    process.env.DASHBOARD_TOKEN = 's3cret-token';
+    delete process.env.MBOWAZAP_SECRET;
+    const server = startHealthCheckServer(0, '127.0.0.1');
+    t.after(() => {
+        server.close();
+        for (const [key, value] of [['DASHBOARD_TOKEN', saved.token], ['MBOWAZAP_SECRET', saved.secret]]) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const status = (path, headers = {}, method = 'GET') => new Promise((resolve, reject) => {
+        http.request({ port: server.address().port, path, method, headers }, (res) => {
+            res.resume();
+            resolve(res.statusCode);
+        }).on('error', reject).end();
+    });
+
+    assert.equal(await status('/api/status?number=237600000000'), 401);
+    assert.equal(await status('/api/send', {}, 'POST'), 401);
+    assert.equal(await status('/api/status?number=237600000000', { 'x-dashboard-token': 's3cret-token' }), 200);
+
+    // Too short to sign bridge requests, but still a CRM deployment.
+    process.env.MBOWAZAP_SECRET = 'short';
+    assert.equal(await status('/api/send', { 'x-dashboard-token': 's3cret-token' }, 'POST'), 403);
+});
+
+test('owner alerts never leave the business that owns the session', () => {
+    const sock = { user: { id: '237611111111:7@s.whatsapp.net' } };
+    const settings = { ownerNumber: '+237 600 000 000' };
+    assert.equal(ownerAlertJid(sock, settings, {}), '237600000000@s.whatsapp.net');
+    assert.equal(ownerAlertJid(sock, { ownerNumber: '' }, {}), '237611111111@s.whatsapp.net');
+    assert.equal(ownerAlertJid(sock, settings, { MBOWAZAP_SECRET: 'x' }), '237611111111@s.whatsapp.net');
+    assert.equal(ownerAlertJid({}, { ownerNumber: '' }, {}), null);
+});

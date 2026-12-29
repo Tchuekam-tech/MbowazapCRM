@@ -23,7 +23,6 @@ const flows = require('../flows/index');
 const { generatePairCode, generateQRCode } = require('./pairServer');
 const { getTempQrDataUrl } = require('./qrSession');
 const { createBridgeHandler } = require('./bridge/server');
-const { readSecret } = require('./bridge/signature');
 const bridgeState = require('./bridge/state');
 const { getRuntimeMonitor } = require('./runtimeResilience');
 
@@ -128,7 +127,7 @@ function safeEqualStr(a, b) {
 function verifyTallyRequest(req, rawBody, env = process.env) {
     const signingSecret = String(env.TALLY_SIGNING_SECRET || '').trim();
     if (!signingSecret) {
-        if (readSecret(env) && env.ALLOW_UNSIGNED_TALLY_WEBHOOK !== 'true') {
+        if (isCrmMode(env) && env.ALLOW_UNSIGNED_TALLY_WEBHOOK !== 'true') {
             return {
                 ok: false,
                 status: 503,
@@ -160,6 +159,41 @@ function verifyTallyRequest(req, rawBody, env = process.env) {
     return { ok: false, status: 401, error: 'Invalid or missing Tally webhook signature.' };
 }
 
+/**
+ * CRM mode is "a wacrm secret is set", even one too short to sign with: a
+ * misconfigured bridge must not fall back to the open standalone routes.
+ */
+function isCrmMode(env = process.env) {
+    return Boolean(String(env.MBOWAZAP_SECRET || env.MBOWAZAP_SHARED_SECRET || '').trim());
+}
+
+/** Standalone routes that pair, configure, send as, or disconnect a number. */
+const DASHBOARD_ROUTES = ['/pair', '/qr', '/api/status', '/api/config', '/api/disconnect', '/api/send'];
+
+/**
+ * Who may use them. With DASHBOARD_TOKEN set, the request must carry it.
+ * Without one, only this machine talking to the server directly: not through
+ * a proxy, and not a browser acting for another website.
+ */
+function authorizeDashboard(req, env = process.env) {
+    const token = String(env.DASHBOARD_TOKEN || '').trim();
+    if (token) {
+        const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+        const given = String(req.headers['x-dashboard-token'] || bearer).trim();
+        return safeEqualStr(given, token);
+    }
+    const remote = String(req.socket?.remoteAddress || '');
+    const loopback = remote === '::1' || remote.startsWith('127.') || remote.startsWith('::ffff:127.');
+    const host = String(req.headers.host || '');
+    const localName = ['localhost', '127.0.0.1', '[::1]'].includes(host.replace(/:\d+$/, ''));
+    const proxied = Boolean(req.headers['x-forwarded-for'] || req.headers.forwarded);
+    const site = req.headers['sec-fetch-site'];
+    const origin = req.headers.origin;
+    const sameOrigin = (!site || site === 'same-origin' || site === 'none') &&
+        (!origin || origin === `http://${host}`);
+    return loopback && localName && !proxied && sameOrigin;
+}
+
 function startHealthCheckServer(port = process.env.PORT || 8080, host = process.env.HOST || '::') {
     const handleBridgeRequest = createBridgeHandler();
 
@@ -176,19 +210,13 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
             return;
         }
 
-        const isCrmMode = Boolean(readSecret(process.env));
-
-        // CORS headers: only allow wildcard origin in local standalone dashboard mode.
-        // In CRM mode, restrict to explicit ALLOWED_ORIGIN if configured.
+        // The dashboard is same-origin, so no CORS unless one is configured.
         const allowedOrigin = (process.env.ALLOWED_ORIGIN || '').trim();
-        if (!isCrmMode) {
-            res.setHeader('Access-Control-Allow-Origin', '*');
-            res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-            res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-        } else if (allowedOrigin) {
+        if (allowedOrigin) {
             res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
             res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-            res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Tally-Signature, x-tally-secret');
+            res.setHeader('Access-Control-Allow-Headers',
+                'Content-Type, Authorization, x-dashboard-token, Tally-Signature, x-tally-secret');
         }
 
         if (req.method === 'OPTIONS') {
@@ -199,10 +227,17 @@ function startHealthCheckServer(port = process.env.PORT || 8080, host = process.
 
         // CRM mode disables the legacy unsigned management routes.
         // Legacy QR/code/config/logout/send routes must not bypass ownership.
-        if (isCrmMode &&
-            ['/', '/pair', '/qr', '/api/status', '/api/config', '/api/disconnect', '/api/send'].includes(pathname)) {
+        if (isCrmMode() && (pathname === '/' || DASHBOARD_ROUTES.includes(pathname))) {
             res.writeHead(403, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'Use the authenticated CRM gateway.' }));
+            return;
+        }
+
+        if (DASHBOARD_ROUTES.includes(pathname) && !authorizeDashboard(req)) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                error: 'Dashboard access needs DASHBOARD_TOKEN: set it on the server and enter it here.',
+            }));
             return;
         }
 
@@ -686,4 +721,5 @@ module.exports = {
     updateActiveTime,
     startHealthCheckServer,
     verifyTallyRequest,
+    authorizeDashboard,
 };
