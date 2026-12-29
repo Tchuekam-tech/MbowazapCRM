@@ -19,6 +19,21 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  */
 const IS_DEV = process.env.NODE_ENV !== "production";
 
+/**
+ * The configured Supabase origin, so self-hosted and custom-domain
+ * projects aren't blocked by the CSP (hosted ones already match
+ * `*.supabase.co`). Read at build time, like every NEXT_PUBLIC_ value.
+ */
+function supabaseSources(): { http: string; ws: string } {
+  try {
+    const { origin } = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "");
+    return { http: ` ${origin}`, ws: ` ${origin.replace(/^http/, "ws")}` };
+  } catch {
+    return { http: "", ws: "" };
+  }
+}
+const SUPABASE = supabaseSources();
+
 const SECURITY_HEADERS = [
   {
     key: "Strict-Transport-Security",
@@ -50,18 +65,18 @@ const SECURITY_HEADERS = [
       // Supabase public-bucket avatars, contact avatars (arbitrary
       // https URLs paste-able from the UI), OG images, data URLs for
       // tiny inline assets.
-      "img-src 'self' data: blob: https:",
+      `img-src 'self' data: blob: https:${SUPABASE.http}`,
       // Outbound media previews (blob: from MediaRecorder + file picker)
       // and Supabase public-bucket audio/video the inbox renders.
-      "media-src 'self' blob: https://*.supabase.co",
+      `media-src 'self' blob: https://*.supabase.co${SUPABASE.http}`,
       // Voice-note encoder Web Worker (public/opus/encoderWorker.min.js)
       "worker-src 'self' blob:",
       "font-src 'self' data:",
       // Supabase REST + realtime (WSS). In dev mode, also allow local HMR
       // WebSockets so Next.js Fast Refresh never drops and triggers reloads.
       IS_DEV
-        ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws://localhost:* ws://127.0.0.1:*"
-        : "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+        ? `connect-src 'self' https://*.supabase.co wss://*.supabase.co ws://localhost:* ws://127.0.0.1:*${SUPABASE.http}${SUPABASE.ws}`
+        : `connect-src 'self' https://*.supabase.co wss://*.supabase.co${SUPABASE.http}${SUPABASE.ws}`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
