@@ -19,7 +19,7 @@
 //
 // Response (202):
 //   { "data": { "broadcast_id", "status": "sending",
-//               "total_recipients", "accepted", "rejected" } }
+//               "total_recipients", "accepted", "rejected", "opted_out" } }
 // ============================================================
 
 import { after } from 'next/server';
@@ -34,14 +34,23 @@ import { requireApiKey } from '@/lib/auth/api-context';
 // bound, not a guarantee: a near-cap (MAX_RECIPIENTS) audience can
 // still exceed 60s, so very large sends should be split across
 // requests. A durable queue/cron drain is the complete fix (follow-up).
-export const maxDuration = 60;
+// The fan-out runs after the response, inside this limit.
+export const maxDuration = 300;
+// Stop sending a little before it; what is left stays 'pending' and can
+// be resumed from the dashboard.
+const SEND_BUDGET_MS = 270_000;
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
 import {
   createBroadcast,
   deliverBroadcast,
   BroadcastError,
+  sendDeadline,
 } from '@/lib/whatsapp/broadcast-core';
+import {
+  claimBroadcastDelivery,
+  releaseBroadcastDelivery,
+} from '@/lib/whatsapp/broadcast-resume';
 
 export async function POST(request: Request) {
   try {
@@ -74,10 +83,22 @@ export async function POST(request: Request) {
       })),
     });
 
+    // Hold the delivery lock while fanning out, or the dashboard reads
+    // the campaign as stalled and a Resume sends it all a second time.
+    await claimBroadcastDelivery(ctx.supabase, ctx.accountId, plan.broadcastId);
+
     // Fan out after the response is sent. Uses the same service-role
     // client — no request-scoped auth needed for the Meta calls or
     // the account-scoped row updates.
-    after(() => deliverBroadcast(ctx.supabase, plan));
+    after(async () => {
+      try {
+        await deliverBroadcast(ctx.supabase, plan, {
+          deadline: sendDeadline(SEND_BUDGET_MS),
+        });
+      } finally {
+        await releaseBroadcastDelivery(ctx.supabase, plan.broadcastId);
+      }
+    });
 
     return ok(
       {
@@ -86,6 +107,7 @@ export async function POST(request: Request) {
         total_recipients: plan.planned.length,
         accepted: plan.planned.length,
         rejected: plan.rejected,
+        opted_out: plan.optedOut ?? 0,
       },
       202
     );

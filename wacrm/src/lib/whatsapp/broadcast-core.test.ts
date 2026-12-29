@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   createBroadcast,
+  deliverBroadcast,
   finalizeBroadcastStatus,
   BroadcastError,
+  type BroadcastPlan,
 } from './broadcast-core';
 
 // Contact resolution and token decryption are exercised elsewhere — stub
@@ -13,6 +15,11 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
 }));
 vi.mock('@/lib/api/v1/contacts', () => ({
   findOrCreateContact: vi.fn(async () => ({ id: 'c1' })),
+}));
+
+const sendTemplate = vi.fn(async () => ({ messageId: 'wamid.1' }));
+vi.mock('@/lib/whatsapp/meta-api', () => ({
+  sendTemplateMessage: () => sendTemplate(),
 }));
 
 // These assertions all fire in the pure validation prologue, before
@@ -51,7 +58,10 @@ describe('createBroadcast validation', () => {
 // Build a Supabase-shaped mock that gets createBroadcast past its config +
 // template lookups and into persistence. `rpcResult` is what the atomic
 // create_broadcast_with_recipients RPC returns.
-function makeDb(rpcResult: { data: unknown; error: unknown }) {
+function makeDb(
+  rpcResult: { data: unknown; error: unknown },
+  optedOut: string[] = [],
+) {
   const calls = {
     rpc: [] as { name: string; args: unknown }[],
     // Incremented if the OLD non-atomic path (a direct broadcasts /
@@ -78,6 +88,26 @@ function makeDb(rpcResult: { data: unknown; error: unknown }) {
           select: () => chain,
           eq: () => chain,
           maybeSingle: () => Promise.resolve({ data: null, error: null }),
+        };
+        return chain;
+      }
+      if (table === 'tags' || table === 'contact_tags') {
+        const rows =
+          table === 'tags'
+            ? [{ id: 't-stop', name: 'Opted out' }]
+            : optedOut.map((contact_id) => ({ contact_id }));
+        let from = 0;
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: () => chain,
+          in: () => chain,
+          order: () => chain,
+          range: (start: number) => {
+            from = start;
+            return chain;
+          },
+          then: (resolve: (r: { data: unknown[]; error: null }) => unknown) =>
+            resolve({ data: rows.slice(from), error: null }),
         };
         return chain;
       }
@@ -132,6 +162,20 @@ describe('createBroadcast recipient validation (#586)', () => {
         recipients: [{ to: '4155551212' }],
       })
     ).rejects.toMatchObject({ code: 'bad_request', status: 400 });
+    expect(calls.rpc).toHaveLength(0);
+  });
+});
+
+describe('createBroadcast opt-outs', () => {
+  it('refuses the request when everyone on it has opted out', async () => {
+    const { db, calls } = makeDb({ data: [], error: null }, ['c1']);
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        templateName: 'promo',
+        recipients: [{ to: '+14155550123' }],
+      })
+    ).rejects.toMatchObject({ code: 'bad_request', status: 400 });
+    // Nothing was written, so there is nothing to resume into them later.
     expect(calls.rpc).toHaveLength(0);
   });
 });
@@ -215,6 +259,12 @@ function statusDb(
 }
 
 describe('finalizeBroadcastStatus', () => {
+  it('does not report a campaign with no recipients as sent', async () => {
+    const writes: { update?: Record<string, unknown> } = {};
+    await finalizeBroadcastStatus(statusDb({}, 0, writes), 'b-1');
+    expect(writes.update?.status).toBe('failed');
+  });
+
   it('leaves a capped pass in "sending" while recipients are still pending', async () => {
     const writes: { update?: Record<string, unknown> } = {};
     await finalizeBroadcastStatus(statusDb({ pending: 25 }, 1025, writes), 'b-1');
@@ -250,5 +300,77 @@ describe('finalizeBroadcastStatus', () => {
       'b-1',
     );
     expect(writes.update?.status).toBe('sent');
+  });
+});
+
+// ============================================================
+// Fan-out.
+// ============================================================
+
+function deliveryDb(recordError: () => { message: string } | null) {
+  const writes: Record<string, unknown>[] = [];
+  const db = {
+    from(table: string) {
+      let row: Record<string, unknown> | null = null;
+      const b: Record<string, unknown> = {
+        select: () => b,
+        eq: () => b,
+        update: (patch: Record<string, unknown>) => {
+          row = patch;
+          return b;
+        },
+        then: (
+          resolve: (r: { count: number; error: unknown }) => unknown,
+        ) => {
+          if (row && table === 'broadcast_recipients') {
+            writes.push(row);
+            return resolve({ count: 0, error: recordError() });
+          }
+          return resolve({ count: 1, error: null });
+        },
+      };
+      return b;
+    },
+  } as unknown as SupabaseClient;
+  return { db, writes };
+}
+
+const PLAN: BroadcastPlan = {
+  broadcastId: 'b-1',
+  templateName: 'promo',
+  templateLanguage: 'en_US',
+  phoneNumberId: 'pn-1',
+  accessToken: 'token',
+  templateRow: null,
+  planned: [{ recipientRowId: 'r-1', phone: '14155550123', params: [] }],
+  rejected: 0,
+};
+
+describe('deliverBroadcast', () => {
+  it('starts no send after the deadline, leaving the row pending', async () => {
+    sendTemplate.mockClear();
+    const { db, writes } = deliveryDb(() => null);
+
+    const result = await deliverBroadcast(db, PLAN, {
+      deadline: Date.now() - 1,
+    });
+
+    expect(result).toEqual({ skipped: 1, unrecorded: 0 });
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it('retries saving an outcome, and reports one it never saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sendTemplate.mockClear();
+    const { db, writes } = deliveryDb(() => ({ message: 'db down' }));
+
+    const result = await deliverBroadcast(db, PLAN);
+
+    expect(result).toEqual({ skipped: 0, unrecorded: 1 });
+    expect(writes).toHaveLength(2);
+    // Sent once: only the bookkeeping is retried.
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
   });
 });

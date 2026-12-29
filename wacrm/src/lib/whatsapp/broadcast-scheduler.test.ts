@@ -65,7 +65,7 @@ describe('processDueScheduledBroadcasts', () => {
     mockClaim.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     mockPlan.mockResolvedValueOnce({ plan: { broadcastId: 'bc-1', planned: [] }, remaining: 0, unsendable: 0 });
     mockMarkSending.mockResolvedValueOnce(undefined);
-    mockDeliver.mockResolvedValueOnce(undefined);
+    mockDeliver.mockResolvedValueOnce({ skipped: 0, unrecorded: 0 });
     mockRelease.mockResolvedValue(undefined);
 
     const res = await processDueScheduledBroadcasts(db, 3);
@@ -90,5 +90,50 @@ describe('processDueScheduledBroadcasts', () => {
     expect(updates[0].id).toBe('bc-bad');
     expect(updates[0].payload.status).toBe('failed');
     expect(mockRelease).toHaveBeenCalledWith(db, 'bc-bad');
+  });
+
+  async function sweepOnce(
+    outcome: { skipped: number; unrecorded: number },
+    remaining = 0,
+  ) {
+    const { db, updates } = makeDb([
+      { id: 'bc-1', account_id: 'acc-1', scheduled_at: '2026-12-27T10:00:00Z' },
+    ]);
+    mockClaim.mockResolvedValueOnce(true);
+    mockPlan.mockResolvedValueOnce({
+      plan: { broadcastId: 'bc-1', planned: [] },
+      remaining,
+      unsendable: 0,
+    });
+    mockDeliver.mockResolvedValueOnce(outcome);
+    await processDueScheduledBroadcasts(db, 3);
+    return updates.map((u) => u.payload.status);
+  }
+
+  it('hands what one tick could not send to the next one', async () => {
+    expect(await sweepOnce({ skipped: 40, unrecorded: 0 })).toEqual(['scheduled']);
+  });
+
+  it('continues a campaign larger than one pass', async () => {
+    expect(await sweepOnce({ skipped: 0, unrecorded: 0 }, 500)).toEqual(['scheduled']);
+  });
+
+  it('does not queue a campaign again once a sent message went unrecorded', async () => {
+    // The row still reads 'pending'; another automatic pass would message
+    // that person again, every minute.
+    expect(await sweepOnce({ skipped: 40, unrecorded: 1 })).toEqual([]);
+  });
+
+  it('does not call a campaign failed because nothing was left to send', async () => {
+    const { db, updates } = makeDb([
+      { id: 'bc-done', account_id: 'acc-1', scheduled_at: '2026-12-27T10:00:00Z' },
+    ]);
+    mockClaim.mockResolvedValueOnce(true);
+    mockPlan.mockRejectedValueOnce(
+      new BroadcastError('nothing_to_resume', 'Nothing left', 400),
+    );
+
+    await processDueScheduledBroadcasts(db, 3);
+    expect(updates).toEqual([]);
   });
 });

@@ -22,6 +22,12 @@ interface DueBroadcastRow {
 }
 
 /**
+ * Sending time per sweep. The cron routes allow 60 s; what does not fit
+ * goes back to 'scheduled' and the next tick carries on.
+ */
+export const SWEEP_SEND_BUDGET_MS = 40_000;
+
+/**
  * Sweep `broadcasts` where `status = 'scheduled'` and `scheduled_at <= now`
  * and deliver each due campaign via the shared Meta broadcast delivery engine.
  *
@@ -53,8 +59,11 @@ export async function processDueScheduledBroadcasts(
     failed: 0,
     skippedLocked: 0,
   };
+  const deadline = Date.now() + SWEEP_SEND_BUDGET_MS;
 
   for (const row of rows) {
+    if (Date.now() >= deadline) break;
+
     const claimed = await claimBroadcastDelivery(db, row.account_id, row.id, now);
     if (!claimed) {
       summary.skippedLocked += 1;
@@ -62,23 +71,38 @@ export async function processDueScheduledBroadcasts(
     }
 
     try {
-      const { plan } = await planBroadcastResume(
+      const { plan, remaining } = await planBroadcastResume(
         db,
         row.account_id,
         row.id,
         'pending'
       );
       await markBroadcastSending(db, row.id);
-      await deliverBroadcast(db, plan);
+      const { skipped, unrecorded } = await deliverBroadcast(db, plan, {
+        deadline,
+      });
+      // Recipients this pass never reached (time or per-pass cap) go out
+      // on the next tick. Not when an outcome went unsaved: that row
+      // still reads 'pending', and an automatic pass would send it again
+      // every minute. It stays 'sending' for a person to look at.
+      if (unrecorded === 0 && (skipped > 0 || remaining > 0)) {
+        await db
+          .from('broadcasts')
+          .update({ status: 'scheduled', updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+      }
       summary.processed += 1;
     } catch (err) {
       summary.failed += 1;
-      // Terminal planning failures (no recipients, Meta not configured,
-      // MboWazap account, malformed template) must leave 'scheduled' so
-      // the cron sweep doesn't spin on the same broken campaign forever.
+      // Terminal planning failures (Meta not configured, MboWazap
+      // account, malformed template) must leave 'scheduled' so the cron
+      // sweep doesn't spin on the same broken campaign forever.
+      // 'nothing_to_resume' is not one: the planner has already settled
+      // the status from the recipient rows, and an overlapping sweep
+      // that finds a campaign finished must not call it failed.
       const isTerminal =
         err instanceof BroadcastError &&
-        ['nothing_to_resume', 'whatsapp_not_configured', 'meta_only', 'template_malformed'].includes(
+        ['whatsapp_not_configured', 'meta_only', 'template_malformed'].includes(
           err.code
         );
       if (isTerminal) {

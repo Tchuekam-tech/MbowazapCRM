@@ -20,13 +20,13 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
 interface ClaimCall {
   update: Record<string, unknown>;
   filters: Record<string, unknown>;
-  or?: string;
+  or: string[];
 }
 
 function claimDb(returnedRows: unknown[], calls: ClaimCall[]): SupabaseClient {
   return {
     from() {
-      const call: ClaimCall = { update: {}, filters: {} };
+      const call: ClaimCall = { update: {}, filters: {}, or: [] };
       const b: Record<string, unknown> = {
         update: (row: Record<string, unknown>) => {
           call.update = row;
@@ -38,7 +38,7 @@ function claimDb(returnedRows: unknown[], calls: ClaimCall[]): SupabaseClient {
           return b;
         },
         or: (expr: string) => {
-          call.or = expr;
+          call.or.push(expr);
           return b;
         },
         select: async () => ({ data: returnedRows, error: null }),
@@ -87,8 +87,21 @@ describe('claimBroadcastDelivery', () => {
     );
     // 30 minutes before "now" — a pass whose process died is recoverable
     // without touching the database by hand.
-    expect(calls[0].or).toBe(
+    expect(calls[0].or).toContain(
       'delivery_locked_at.is.null,delivery_locked_at.lt.2026-08-11T11:30:00.000Z',
+    );
+  });
+
+  it('keeps off a campaign a browser tab is still sending (migration 059)', async () => {
+    const calls: ClaimCall[] = [];
+    await claimBroadcastDelivery(
+      claimDb([{ id: 'bc-1' }], calls),
+      'acct-1',
+      'bc-1',
+      new Date('2026-08-11T12:00:00Z'),
+    );
+    expect(calls[0].or).toContain(
+      'delivery_lease_expires_at.is.null,delivery_lease_expires_at.lt.2026-08-11T12:00:00.000Z',
     );
   });
 
@@ -117,28 +130,59 @@ interface PlanFixture {
   recipients?: Record<string, unknown>[];
   config?: Record<string, unknown> | null;
   templates?: Record<string, unknown>[];
+  tags?: Record<string, unknown>[];
+  contactTags?: Record<string, unknown>[];
 }
 
 interface PlanWrites {
   statusFilter?: unknown;
-  failedIds?: unknown;
-  failedUpdate?: Record<string, unknown>;
+  /** One entry per "stamp these rows failed" UPDATE. */
+  failed: { ids: string[]; row: Record<string, unknown> }[];
+  broadcastUpdate?: Record<string, unknown>;
 }
 
-function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
+const noWrites = (): PlanWrites => ({ failed: [] });
+
+function planDb(
+  fx: PlanFixture,
+  writes: PlanWrites = noWrites(),
+): SupabaseClient {
   return {
     from(table: string) {
+      let update: Record<string, unknown> | null = null;
+      let range: [number, number] | null = null;
+      let counting = false;
+      let countedStatus: string | null = null;
+      const rowsFor: Record<string, unknown[]> = {
+        broadcast_recipients: fx.recipients ?? [],
+        message_templates: fx.templates ?? [],
+        tags: fx.tags ?? [],
+        contact_tags: fx.contactTags ?? [],
+      };
       const b: Record<string, unknown> = {
-        select: () => b,
-        eq: () => b,
+        select: (_cols: string, opts?: { head?: boolean }) => {
+          counting = !!opts?.head;
+          return b;
+        },
+        eq: (col: string, val: unknown) => {
+          if (col === 'status') countedStatus = val as string;
+          return b;
+        },
         order: () => b,
+        range: (from: number, to: number) => {
+          range = [from, to];
+          return b;
+        },
         in: (col: string, vals: unknown) => {
           if (col === 'status') writes.statusFilter = vals;
-          if (col === 'id') writes.failedIds = vals;
+          if (col === 'id' && update) {
+            writes.failed.push({ ids: vals as string[], row: update });
+          }
           return b;
         },
         update: (row: Record<string, unknown>) => {
-          writes.failedUpdate = row;
+          update = row;
+          if (table === 'broadcasts') writes.broadcastUpdate = row;
           return b;
         },
         maybeSingle: async () => ({
@@ -149,14 +193,22 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
           data: fx.config === undefined ? null : fx.config,
           error: null,
         }),
-        then: (resolve: (r: { data: unknown[]; error: null }) => unknown) => {
-          if (table === 'broadcast_recipients') {
-            return resolve({ data: fx.recipients ?? [], error: null });
-          }
-          if (table === 'message_templates') {
-            return resolve({ data: fx.templates ?? [], error: null });
-          }
-          return resolve({ data: [], error: null });
+        then: (
+          resolve: (r: {
+            data: unknown[];
+            count: number;
+            error: null;
+          }) => unknown,
+        ) => {
+          const rows = rowsFor[table] ?? [];
+          // finalizeBroadcastStatus counts; with nothing left to send,
+          // no recipient is pending and every fixture row has failed.
+          const count = counting && countedStatus === 'pending' ? 0 : rows.length;
+          return resolve({
+            data: range ? rows.slice(range[0], range[1] + 1) : rows,
+            count,
+            error: null,
+          });
         },
       };
       return b;
@@ -166,6 +218,7 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
 
 const BROADCAST = {
   id: 'bc-1',
+  status: 'sending',
   template_name: 'order_update',
   template_language: 'en_US',
 };
@@ -176,17 +229,19 @@ function recipient(
   id: string,
   phone: string | null,
   params: unknown = ['A123'],
+  accountId = 'acct-1',
 ) {
   return {
     id,
+    contact_id: `c-${id}`,
     template_params: params,
-    contact: phone ? { phone } : null,
+    contact: phone ? { phone, account_id: accountId } : null,
   };
 }
 
 describe('planBroadcastResume', () => {
   it('plans the outstanding recipients with their frozen params', async () => {
-    const writes: PlanWrites = {};
+    const writes = noWrites();
     const { plan, remaining, unsendable } = await planBroadcastResume(
       planDb(
         {
@@ -226,7 +281,7 @@ describe('planBroadcastResume', () => {
   });
 
   it('scopes to failed rows when retrying, and to both for "all"', async () => {
-    const failedWrites: PlanWrites = {};
+    const failedWrites = noWrites();
     await planBroadcastResume(
       planDb(
         {
@@ -242,7 +297,7 @@ describe('planBroadcastResume', () => {
     );
     expect(failedWrites.statusFilter).toEqual(['failed']);
 
-    const allWrites: PlanWrites = {};
+    const allWrites = noWrites();
     await planBroadcastResume(
       planDb(
         {
@@ -278,7 +333,7 @@ describe('planBroadcastResume', () => {
   });
 
   it('fails unsendable rows up front so they stop blocking the status', async () => {
-    const writes: PlanWrites = {};
+    const writes = noWrites();
     const { plan, unsendable } = await planBroadcastResume(
       planDb(
         {
@@ -300,12 +355,87 @@ describe('planBroadcastResume', () => {
     // Left 'pending', these would keep the broadcast in 'sending'
     // forever — the exact symptom being fixed.
     expect(unsendable).toBe(2);
-    expect(writes.failedIds).toEqual(['r2', 'r3']);
-    expect(writes.failedUpdate?.status).toBe('failed');
+    expect(writes.failed).toEqual([
+      {
+        ids: ['r2', 'r3'],
+        row: {
+          status: 'failed',
+          error_message: 'No valid phone number on contact',
+        },
+      },
+    ]);
     expect(plan.planned).toHaveLength(1);
   });
 
-  it('caps one pass and reports the leftover', async () => {
+  it('does not message a recipient who has since opted out', async () => {
+    const writes = noWrites();
+    const { plan, unsendable } = await planBroadcastResume(
+      planDb(
+        {
+          broadcast: BROADCAST,
+          config: CONFIG,
+          recipients: [
+            recipient('r1', '+15551234567'),
+            recipient('r2', '+15559876543'),
+          ],
+          tags: [{ id: 't-stop', name: 'Opted out' }],
+          contactTags: [{ contact_id: 'c-r2' }],
+        },
+        writes,
+      ),
+      'acct-1',
+      'bc-1',
+      'pending',
+    );
+
+    expect(plan.planned.map((p) => p.recipientRowId)).toEqual(['r1']);
+    expect(unsendable).toBe(1);
+    expect(writes.failed[0]).toEqual({
+      ids: ['r2'],
+      row: { status: 'failed', error_message: 'Contact opted out' },
+    });
+  });
+
+  it("never messages another account's contact", async () => {
+    // The scheduler reads with the service role, which bypasses RLS.
+    const { plan } = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        recipients: [
+          recipient('r1', '+15551234567'),
+          recipient('r2', '+15559876543', ['x'], 'acct-other'),
+        ],
+      }),
+      'acct-1',
+      'bc-1',
+      'pending',
+    );
+    expect(plan.planned.map((p) => p.recipientRowId)).toEqual(['r1']);
+  });
+
+  it('settles the status when nobody is left to send to', async () => {
+    const writes = noWrites();
+    await expect(
+      planBroadcastResume(
+        planDb(
+          {
+            broadcast: { ...BROADCAST, status: 'scheduled' },
+            config: CONFIG,
+            recipients: [recipient('r1', null)],
+          },
+          writes,
+        ),
+        'acct-1',
+        'bc-1',
+        'pending',
+      ),
+    ).rejects.toMatchObject({ code: 'nothing_to_resume' });
+    // Otherwise the cron sweep would pick it up again every minute.
+    expect(writes.broadcastUpdate?.status).toBe('failed');
+  });
+
+  it('reads past one page and caps a pass, reporting the leftover', async () => {
     const many = Array.from({ length: RESUME_MAX_PER_REQUEST + 25 }, (_, i) =>
       recipient(`r${i}`, '+1555000' + String(i).padStart(4, '0')),
     );

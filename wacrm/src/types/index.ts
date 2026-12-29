@@ -469,6 +469,11 @@ export interface Broadcast {
    * send. Added in migration 038.
    */
   delivery_locked_at?: string | null;
+  /**
+   * Renewed by the browser tab while it sends; the campaign is live
+   * until this passes. Added in migration 059.
+   */
+  delivery_lease_expires_at?: string | null;
   created_at: string;
 }
 

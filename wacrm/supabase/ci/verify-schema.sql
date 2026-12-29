@@ -220,6 +220,13 @@ BEGIN
     RAISE EXCEPTION 'accounts.owner_user_id is unguarded — migration 058 did not apply';
   END IF;
 
+  -- 059. Without the lease, "Resume" can double-send a live campaign.
+  IF to_regprocedure('public.hold_broadcast_delivery(uuid,integer)') IS NULL
+     OR has_function_privilege('anon', 'public.hold_broadcast_delivery(uuid,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.hold_broadcast_delivery(uuid,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'hold_broadcast_delivery missing or mis-privileged — migration 059 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
