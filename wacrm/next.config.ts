@@ -66,9 +66,9 @@ const SECURITY_HEADERS = [
       // https URLs paste-able from the UI), OG images, data URLs for
       // tiny inline assets.
       `img-src 'self' data: blob: https:${SUPABASE.http}`,
-      // Outbound media previews (blob: from MediaRecorder + file picker)
-      // and Supabase public-bucket audio/video the inbox renders.
-      `media-src 'self' blob: https://*.supabase.co${SUPABASE.http}`,
+      // Outbound media previews (blob: from MediaRecorder + file picker),
+      // Supabase public-bucket audio/video, and Buffer-hosted video previews.
+      `media-src 'self' blob: https://*.supabase.co https://buffer-media-uploads.s3.amazonaws.com${SUPABASE.http}`,
       // Voice-note encoder Web Worker (public/opus/encoderWorker.min.js)
       "worker-src 'self' blob:",
       "font-src 'self' data:",
@@ -100,6 +100,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
+    // Allow direct video uploads up to 100 MB (plus multipart overhead)
+    // without Next.js 16 proxy truncating request bodies at 10 MB.
+    proxyClientMaxBodySize: "120mb",
   },
 
   /**

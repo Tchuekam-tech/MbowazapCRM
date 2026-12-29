@@ -34,7 +34,7 @@ describe('Buffer Video API Client', () => {
       mimeType: 'video/mp4',
     });
 
-    expect(uploaded).toEqual({ id: 'asset_vid_123', status: 'ready' });
+    expect(uploaded).toMatchObject({ id: 'asset_vid_123', status: 'ready' });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe(`${BUFFER_UPLOADS_ENDPOINT}/uploads`);
     const headers = init?.headers as Record<string, string>;
@@ -64,7 +64,7 @@ describe('Buffer Video API Client', () => {
       organizationId: 'org_1',
     });
 
-    expect(res).toEqual({ id: 'asset_tus_abc', status: 'ready' });
+    expect(res).toMatchObject({ id: 'asset_tus_abc', status: 'ready' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(fetchImpl.mock.calls[1]![0]).toBe(`${BUFFER_UPLOADS_ENDPOINT}/uploads/tus_abc`);
     expect(fetchImpl.mock.calls[1]![1]?.method).toBe('PATCH');
@@ -75,7 +75,9 @@ describe('Buffer Video API Client', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonRes({ id: 'asset_url_42', status: 'processing' }, 202))
       .mockResolvedValueOnce(
-        jsonRes({ data: { assets: [{ id: 'asset_url_42', status: 'READY' }] } }, 200),
+        jsonRes({
+          data: { assets: { edges: [{ node: { id: 'asset_url_42', status: 'READY' } }] } },
+        }, 200),
       );
 
     const client = createBufferClient({ apiKey: 'buf_test_key', fetchImpl });
@@ -84,7 +86,7 @@ describe('Buffer Video API Client', () => {
       filename: 'demo.mp4',
       organizationId: 'org_1',
     });
-    expect(uploaded).toEqual({ id: 'asset_url_42', status: 'processing' });
+    expect(uploaded).toMatchObject({ id: 'asset_url_42', status: 'processing' });
 
     const polled = await client.getAssetStatus('org_1', 'asset_url_42');
     expect(polled).toBe('ready');
@@ -133,7 +135,8 @@ describe('Buffer Video API Client', () => {
     expect(body.query).toContain('schedulingType: automatic');
     expect(body.query).toContain('mode: customScheduled');
     expect(body.query).toContain('dueAt: "2026-12-30T15:00:00.000Z"');
-    expect(body.query).toContain('thumbnailOffset: 2500');
+    // YouTube does not support thumbnailOffset (Instagram/TikTok/Pinterest only)
+    expect(body.query).not.toContain('thumbnailOffset');
     expect(body.query).toContain('youtube: { title: "Launch Demo Short"');
     expect(body.query).toContain('type: short');
   });

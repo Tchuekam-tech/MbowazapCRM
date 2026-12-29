@@ -21,7 +21,8 @@ import type { BufferOrganizationSummary } from '@/types/marketing';
 export const BUFFER_GRAPHQL_ENDPOINT = 'https://api.buffer.com';
 export const BUFFER_UPLOADS_ENDPOINT = 'https://uploads.buffer.com';
 const DEFAULT_TIMEOUT_MS = 12_000;
-const UPLOAD_TIMEOUT_MS = 45_000;
+const UPLOAD_TIMEOUT_MS = 180_000;
+const THUMBNAIL_OFFSET_SERVICES = new Set(['instagram', 'tiktok', 'pinterest']);
 
 export type BufferErrorCode =
   | 'unauthorized'
@@ -99,6 +100,11 @@ export interface BufferPostsResult {
 export interface BufferUploadedAsset {
   id: string;
   status: 'ready' | 'processing' | 'failed';
+  source?: string | null;
+  thumbnail?: string | null;
+  durationSeconds?: number | null;
+  mimeType?: string | null;
+  size?: number | null;
 }
 
 export interface VideoPublishMetadata {
@@ -112,18 +118,17 @@ export interface VideoPublishMetadata {
     embeddable?: boolean;
   };
   tiktok?: {
-    title?: string;
-    type?: 'post';
     isAiGenerated?: boolean;
     isBrandedContent?: boolean;
+    isBrandOrganic?: boolean;
   };
   instagram?: {
     type?: 'reel' | 'story' | 'post';
+    shouldShareToFeed?: boolean;
     firstComment?: string;
   };
   facebook?: {
-    type?: 'reel' | 'post';
-    title?: string;
+    type?: 'reel' | 'post' | 'story';
     firstComment?: string;
   };
   linkedin?: {
@@ -210,8 +215,10 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
   let reach = 0;
   let videoViews = 0;
   let watchTimeSeconds = 0;
+  let avgWatchTimeSeconds = 0;
   let completionRate = 0;
   let reactions = 0;
+  let likesSubcount = 0;
   let comments = 0;
   let shares = 0;
   let saves = 0;
@@ -220,7 +227,8 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
   for (const m of metrics) {
     const val = Number(m.value ?? 0);
     if (!Number.isFinite(val) || val < 0) continue;
-    const key = `${m.type || ''} ${m.name || ''}`.toLowerCase();
+    const rawType = (m.type || '').trim();
+    const key = `${rawType} ${m.name || ''}`.toLowerCase();
     const unit = (m.unit || '').toLowerCase();
 
     if (
@@ -228,6 +236,13 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
       (key.includes('retention') && unit === 'percentage')
     ) {
       completionRate = Math.min(100, Math.max(completionRate, Math.round(val * 100) / 100));
+    } else if (rawType === 'totalTimeWatched') {
+      // Buffer docs: totalTimeWatched is reported in minutes on LinkedIn, TikTok, Instagram Reels
+      const seconds = unit === 'seconds' ? Math.round(val) : Math.round(val * 60);
+      watchTimeSeconds = Math.max(watchTimeSeconds, seconds);
+    } else if (rawType === 'averageTimeWatched') {
+      // Buffer docs: averageTimeWatched is reported in seconds
+      avgWatchTimeSeconds = Math.max(avgWatchTimeSeconds, Math.round(val));
     } else if (
       key.includes('watch_time') ||
       key.includes('watch time') ||
@@ -235,10 +250,11 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
       key.includes('play_time') ||
       key.includes('play time')
     ) {
-      // Buffer may return milliseconds or seconds depending on network
       const seconds = key.includes('ms') || val > 86_400_000 ? Math.round(val / 1000) : Math.round(val);
       watchTimeSeconds = Math.max(watchTimeSeconds, seconds);
     } else if (
+      rawType === 'views' ||
+      rawType === 'viewers' ||
       key.includes('video_view') ||
       key.includes('video view') ||
       key.includes('videoview') ||
@@ -254,6 +270,9 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
       impressions = Math.max(impressions, Math.round(val));
     } else if (key.includes('reach')) {
       reach = Math.max(reach, Math.round(val));
+    } else if (rawType === 'likes') {
+      // Facebook reports `likes` as a subcount of `reactions` — track separately to avoid double-counting
+      likesSubcount += Math.round(val);
     } else if (
       key.includes('reaction') ||
       key.includes('like') ||
@@ -276,14 +295,15 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
     }
   }
 
-  const totalEngagements = reactions + comments + shares + saves + clicks;
+  const finalReactions = reactions > 0 ? reactions : likesSubcount;
+  const totalEngagements = finalReactions + comments + shares + saves + clicks;
   return {
     impressions,
     reach: reach || impressions,
     videoViews,
-    watchTimeSeconds,
+    watchTimeSeconds: watchTimeSeconds || avgWatchTimeSeconds,
     completionRate,
-    reactions,
+    reactions: finalReactions,
     comments,
     shares,
     saves,
@@ -293,21 +313,34 @@ export function extractNormalizedPostMetrics(metrics: BufferPostMetricItem[]): {
 }
 
 /**
- * Serializes channel-specific Buffer `metadata: { ... }` GraphQL input for
- * video posts so YouTube Shorts/Videos, TikTok, Instagram Reels, Facebook
- * Reels, and LinkedIn posts validate cleanly on first submit.
+ * Sanitizes text for YouTube title/description rules (no `<` or `>`, optional max len).
+ */
+function sanitizeYouTubeText(value: string, maxLen?: number): string {
+  const cleaned = value.replace(/[<>]/g, '').trim();
+  return maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
+/**
+ * Serializes channel-specific Buffer `metadata: { ... }` GraphQL input strictly
+ * conforming to Buffer's live `PostInputMetaData` schema:
+ *   - YoutubePostMetadataInput: title, type, categoryId, privacy, madeForKids, notifySubscribers, embeddable
+ *   - TikTokPostMetadataInput: isAiGenerated, isBrandedContent, isBrandOrganic (NO `type`; `title` is photo-only)
+ *   - InstagramPostMetadataInput: type!, shouldShareToFeed!, firstComment
+ *   - FacebookPostMetadataInput: type! (reel|post|story), firstComment (only on `post`; NO `title`)
+ *   - LinkedInPostMetadataInput: firstComment
  */
 function buildMetadataGraphqlInput(
   service: string | undefined,
-  metadata: VideoPublishMetadata | undefined
+  metadata: VideoPublishMetadata | undefined,
+  hasVideoAsset = false
 ): string {
-  if (!metadata) return '';
   const svc = normalizeServiceName(service);
 
-  if (svc === 'youtube' && metadata.youtube) {
+  if (svc === 'youtube' && metadata?.youtube) {
     const yt = metadata.youtube;
+    const safeTitle = sanitizeYouTubeText(yt.title || 'Video Update', 100) || 'Video Update';
     const fields: string[] = [
-      `title: ${gqlString(yt.title.trim() || 'Video Update')}`,
+      `title: ${gqlString(safeTitle)}`,
       `type: ${yt.type === 'regularVideo' ? 'regularVideo' : 'short'}`,
       `categoryId: ${gqlString(yt.categoryId?.trim() || '22')}`,
       `privacy: ${yt.privacy === 'unlisted' || yt.privacy === 'private' ? yt.privacy : 'public'}`,
@@ -322,43 +355,51 @@ function buildMetadataGraphqlInput(
     return `, metadata: { youtube: { ${fields.join(', ')} } }`;
   }
 
-  if (svc === 'tiktok' && metadata.tiktok) {
+  if (svc === 'tiktok' && metadata?.tiktok) {
     const tt = metadata.tiktok;
-    const fields: string[] = [`type: post`];
-    if (tt.title?.trim()) fields.push(`title: ${gqlString(tt.title.trim())}`);
+    const fields: string[] = [];
     if (typeof tt.isAiGenerated === 'boolean') {
       fields.push(`isAiGenerated: ${tt.isAiGenerated}`);
     }
     if (typeof tt.isBrandedContent === 'boolean') {
       fields.push(`isBrandedContent: ${tt.isBrandedContent}`);
     }
+    if (typeof tt.isBrandOrganic === 'boolean') {
+      fields.push(`isBrandOrganic: ${tt.isBrandOrganic}`);
+    }
+    if (fields.length === 0) return '';
     return `, metadata: { tiktok: { ${fields.join(', ')} } }`;
   }
 
-  if (svc === 'instagram' && metadata.instagram) {
-    const ig = metadata.instagram;
+  if (svc === 'instagram' && (metadata?.instagram || hasVideoAsset)) {
+    const ig = metadata?.instagram;
     const type =
-      ig.type === 'story' || ig.type === 'post' ? ig.type : 'reel';
-    const fields: string[] = [`type: ${type}`];
-    if (ig.firstComment?.trim()) {
-      fields.push(`firstComment: ${gqlString(ig.firstComment.trim())}`);
+      ig?.type === 'story' || ig?.type === 'post' ? ig.type : 'reel';
+    const shouldShareToFeed = ig?.shouldShareToFeed !== false;
+    const fields: string[] = [
+      `type: ${type}`,
+      `shouldShareToFeed: ${shouldShareToFeed}`,
+    ];
+    if (type !== 'story' && ig?.firstComment?.trim()) {
+      fields.push(`firstComment: ${gqlString(ig.firstComment.trim().slice(0, 2200))}`);
     }
     return `, metadata: { instagram: { ${fields.join(', ')} } }`;
   }
 
-  if (svc === 'facebook' && metadata.facebook) {
-    const fb = metadata.facebook;
-    const type = fb.type === 'post' ? 'post' : 'reel';
+  if (svc === 'facebook' && (metadata?.facebook || hasVideoAsset)) {
+    const fb = metadata?.facebook;
+    const type =
+      fb?.type === 'post' || fb?.type === 'story' ? fb.type : 'reel';
     const fields: string[] = [`type: ${type}`];
-    if (fb.title?.trim()) fields.push(`title: ${gqlString(fb.title.trim())}`);
-    if (fb.firstComment?.trim()) {
-      fields.push(`firstComment: ${gqlString(fb.firstComment.trim())}`);
+    // Per Buffer API rules: Facebook Stories and Reels cannot include a first comment.
+    if (type === 'post' && fb?.firstComment?.trim()) {
+      fields.push(`firstComment: ${gqlString(fb.firstComment.trim().slice(0, 5000))}`);
     }
     return `, metadata: { facebook: { ${fields.join(', ')} } }`;
   }
 
-  if (svc === 'linkedin' && metadata.linkedin?.firstComment?.trim()) {
-    return `, metadata: { linkedin: { firstComment: ${gqlString(metadata.linkedin.firstComment.trim())} } }`;
+  if (svc === 'linkedin' && metadata?.linkedin?.firstComment?.trim()) {
+    return `, metadata: { linkedin: { firstComment: ${gqlString(metadata.linkedin.firstComment.trim().slice(0, 1250))} } }`;
   }
 
   return '';
@@ -752,10 +793,15 @@ export function createBufferClient(opts: BufferClientOptions) {
     /**
      * Uploads a local video file directly to Buffer's Tus 1.0.0 media upload
      * service (`https://uploads.buffer.com/uploads`) and returns the Buffer
-     * asset ID ready to pass into `createPost`.
+     * asset metadata ready to pass into `createPost`.
+     *
+     * Supports zero-copy streaming (`stream` + `byteLength`) as well as
+     * in-memory `Uint8Array` (`bytes`) up to Buffer's 100 MB single-request limit.
      */
     async uploadVideoFile(input: {
-      bytes: Uint8Array;
+      bytes?: Uint8Array;
+      stream?: ReadableStream<Uint8Array>;
+      byteLength?: number;
       filename: string;
       organizationId: string;
       mimeType?: string;
@@ -763,10 +809,16 @@ export function createBufferClient(opts: BufferClientOptions) {
       if (!token) {
         throw new BufferApiError('unauthorized', 'Buffer API key is empty.', 401);
       }
-      if (input.bytes.byteLength === 0) {
+
+      const byteLength =
+        typeof input.byteLength === 'number' && Number.isFinite(input.byteLength)
+          ? Math.round(input.byteLength)
+          : input.bytes?.byteLength ?? 0;
+
+      if (byteLength <= 0 || (!input.bytes && !input.stream)) {
         throw new BufferApiError('upload_error', 'Video file is empty.', 400);
       }
-      if (input.bytes.byteLength > 100 * 1024 * 1024) {
+      if (byteLength > 100 * 1024 * 1024) {
         throw new BufferApiError(
           'upload_error',
           'Direct video upload exceeds the 100 MB single-request limit. Host the video at a public HTTPS URL and use URL import instead.',
@@ -783,27 +835,86 @@ export function createBufferClient(opts: BufferClientOptions) {
           : []),
       ].join(',');
 
+      type RawUploadAsset = {
+        id?: string;
+        status?: string;
+        source?: string | null;
+        thumbnail?: string | null;
+        mimeType?: string | null;
+        size?: number | null;
+        video?: { durationMs?: number | null } | null;
+        error?: string;
+        message?: string;
+        requiredScopes?: string[];
+        grantedScopes?: string[];
+      };
+
+      const parseUploadErrorBody = async (
+        response: Response
+      ): Promise<{ json: RawUploadAsset | null; text: string }> => {
+        const rawText = await response.text().catch(() => '');
+        if (!rawText) return { json: null, text: '' };
+        try {
+          return { json: JSON.parse(rawText) as RawUploadAsset, text: rawText };
+        } catch {
+          return { json: null, text: rawText.trim().slice(0, 300) };
+        }
+      };
+
+      const toUploadedAsset = (parsed: RawUploadAsset): BufferUploadedAsset => {
+        const durationMs = Number(parsed.video?.durationMs ?? 0);
+        return {
+          id: String(parsed.id),
+          status:
+            parsed.status === 'processing'
+              ? 'processing'
+              : parsed.status === 'failed'
+                ? 'failed'
+                : 'ready',
+          source: parsed.source ?? null,
+          thumbnail: parsed.thumbnail ?? null,
+          mimeType: parsed.mimeType ?? input.mimeType ?? null,
+          size: typeof parsed.size === 'number' ? parsed.size : byteLength,
+          durationSeconds:
+            Number.isFinite(durationMs) && durationMs > 0
+              ? Math.round(durationMs / 1000)
+              : null,
+        };
+      };
+
+      const requestBody: BodyInit = input.stream
+        ? (input.stream as unknown as BodyInit)
+        : (Buffer.from(
+            input.bytes!.buffer,
+            input.bytes!.byteOffset,
+            input.bytes!.byteLength
+          ) as unknown as BodyInit);
+
+      const requestInit: RequestInit & { duplex?: 'half' } = {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Tus-Resumable': '1.0.0',
+          'Content-Type': 'application/offset+octet-stream',
+          'Upload-Length': String(byteLength),
+          'Content-Length': String(byteLength),
+          'Upload-Metadata': uploadMetadata,
+        },
+        body: requestBody,
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+        cache: 'no-store',
+        ...(input.stream ? { duplex: 'half' as const } : {}),
+      };
+
       let res: Response;
       try {
-        res = await fetchImpl(`${uploadsEndpoint}/uploads`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Tus-Resumable': '1.0.0',
-            'Content-Type': 'application/offset+octet-stream',
-            'Upload-Length': String(input.bytes.byteLength),
-            'Upload-Metadata': uploadMetadata,
-          },
-          body: Buffer.from(input.bytes),
-          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-          cache: 'no-store',
-        });
+        res = await fetchImpl(`${uploadsEndpoint}/uploads`, requestInit);
       } catch (err) {
         const name = err instanceof Error ? err.name : '';
         if (name === 'TimeoutError' || name === 'AbortError') {
           throw new BufferApiError(
             'timeout',
-            'Buffer video upload timed out. Try a smaller file or import via public URL.'
+            'Buffer video upload timed out while processing the video. Try a shorter clip or retry.'
           );
         }
         throw new BufferApiError(
@@ -813,91 +924,107 @@ export function createBufferClient(opts: BufferClientOptions) {
       }
 
       if (res.status === 401 || res.status === 403) {
-        const errPayload = (await res.json().catch(() => null)) as {
-          error?: string;
-          message?: string;
-        } | null;
-        const detail = errPayload?.error || errPayload?.message;
+        const { json: errPayload, text: rawErrText } = await parseUploadErrorBody(res);
+        const required = errPayload?.requiredScopes?.length
+          ? ` Required scopes: ${errPayload.requiredScopes.join(', ')}.`
+          : '';
+        const detail = errPayload?.error || errPayload?.message || rawErrText;
         const msg =
           res.status === 403
-            ? `Buffer denied video upload (403 — missing API key scopes). Generate a new Buffer API key with assets:write and assets:read enabled, then update your key.${detail ? ` (${detail})` : ''}`
+            ? `Buffer denied video upload (403 — missing API key scopes).${required} Generate a new Buffer API key with assets:write and assets:read enabled, then click "API Key" to update it.${detail ? ` (${detail})` : ''}`
             : `Buffer rejected your API key (401). Update your Buffer Personal API key.${detail ? ` (${detail})` : ''}`;
         throw new BufferApiError('unauthorized', msg, res.status);
       }
       if (res.status === 429) {
+        const retryAfter = res.headers.get('retry-after');
         throw new BufferApiError(
           'rate_limited',
-          'Buffer upload rate limit reached. Please retry shortly.',
+          retryAfter
+            ? `Buffer upload rate limit reached. Retry in ${retryAfter}s.`
+            : 'Buffer upload rate limit reached. Please retry shortly.',
           429
         );
       }
 
-      const parsed = (await res.json().catch(() => null)) as {
-        id?: string;
-        status?: string;
-        error?: string;
-        message?: string;
-      } | null;
+      const { json: parsed, text: rawText } = await parseUploadErrorBody(res);
 
       if (res.ok && parsed?.id) {
-        return {
-          id: String(parsed.id),
-          status:
-            parsed.status === 'processing'
-              ? 'processing'
-              : parsed.status === 'failed'
-                ? 'failed'
-                : 'ready',
-        };
+        return toUploadedAsset(parsed);
       }
 
-      // Some Tus deployments respond 201 Created with a Location URL and expect
-      // the binary payload in a follow-up PATCH with Upload-Offset: 0.
+      // Per Tus 1.0.0: if 201 Created already shows Upload-Offset >= byteLength,
+      // the full payload was accepted in the POST — do NOT resend PATCH at offset 0.
       const location = res.headers.get('location') || res.headers.get('Location');
+      const serverOffsetRaw = res.headers.get('upload-offset');
+      const serverOffset = serverOffsetRaw !== null ? Number(serverOffsetRaw) : NaN;
+
       if (res.status === 201 && location) {
-        const patchUrl = location.startsWith('http')
-          ? location
-          : `${uploadsEndpoint}${location.startsWith('/') ? '' : '/'}${location}`;
-        const patchRes = await fetchImpl(patchUrl, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Tus-Resumable': '1.0.0',
-            'Content-Type': 'application/offset+octet-stream',
-            'Upload-Offset': '0',
-          },
-          body: Buffer.from(input.bytes),
-          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-          cache: 'no-store',
-        });
-
-        const patchBody = (await patchRes.json().catch(() => null)) as {
-          id?: string;
-          status?: string;
-          error?: string;
-        } | null;
-
-        if (patchRes.ok) {
+        if (Number.isFinite(serverOffset) && serverOffset >= byteLength) {
           const fallbackId = location.split('/').filter(Boolean).pop() ?? '';
-          const id = patchBody?.id ? String(patchBody.id) : fallbackId;
-          if (id) {
+          if (fallbackId) {
             return {
-              id,
-              status: patchBody?.status === 'processing' ? 'processing' : 'ready',
+              id: fallbackId,
+              status: 'ready',
+              mimeType: input.mimeType ?? null,
+              size: byteLength,
             };
           }
         }
-        throw new BufferApiError(
-          'upload_error',
-          patchBody?.error || `Buffer chunk upload failed (HTTP ${patchRes.status}).`,
-          patchRes.status
-        );
+
+        // Only issue follow-up PATCH if the server accepted 0 bytes on POST and we have bytes in memory
+        if (input.bytes && (!Number.isFinite(serverOffset) || serverOffset === 0)) {
+          const patchUrl = location.startsWith('http')
+            ? location
+            : `${uploadsEndpoint}${location.startsWith('/') ? '' : '/'}${location}`;
+          const patchRes = await fetchImpl(patchUrl, {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Tus-Resumable': '1.0.0',
+              'Content-Type': 'application/offset+octet-stream',
+              'Upload-Offset': '0',
+            },
+            body: Buffer.from(
+              input.bytes.buffer,
+              input.bytes.byteOffset,
+              input.bytes.byteLength
+            ) as unknown as BodyInit,
+            signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+            cache: 'no-store',
+          });
+
+          const { json: patchBody, text: patchText } = await parseUploadErrorBody(patchRes);
+
+          if (patchRes.ok) {
+            if (patchBody?.id) {
+              return toUploadedAsset(patchBody);
+            }
+            const fallbackId = location.split('/').filter(Boolean).pop() ?? '';
+            if (fallbackId) {
+              return {
+                id: fallbackId,
+                status: 'ready',
+                mimeType: input.mimeType ?? null,
+                size: byteLength,
+              };
+            }
+          }
+          throw new BufferApiError(
+            'upload_error',
+            patchBody?.error ||
+              patchBody?.message ||
+              patchText ||
+              `Buffer chunk upload failed (HTTP ${patchRes.status}).`,
+            patchRes.status
+          );
+        }
       }
 
       throw new BufferApiError(
         'upload_error',
         parsed?.error ||
           parsed?.message ||
+          rawText ||
           `Buffer video upload failed (HTTP ${res.status}).`,
         res.status
       );
@@ -917,7 +1044,7 @@ export function createBufferClient(opts: BufferClientOptions) {
         throw new BufferApiError('unauthorized', 'Buffer API key is empty.', 401);
       }
 
-      const waitSecs = Math.max(5, Math.min(30, input.waitSeconds ?? 30));
+      const waitSecs = Math.max(5, Math.min(60, input.waitSeconds ?? 60));
       let res: Response;
       try {
         res = await fetchImpl(`${uploadsEndpoint}/uploads/url`, {
@@ -952,34 +1079,51 @@ export function createBufferClient(opts: BufferClientOptions) {
         );
       }
 
+      const rawText = await res.text().catch(() => '');
+      let payload: {
+        id?: string;
+        status?: string;
+        source?: string | null;
+        thumbnail?: string | null;
+        mimeType?: string | null;
+        size?: number | null;
+        video?: { durationMs?: number | null } | null;
+        error?: string;
+        message?: string;
+        requiredScopes?: string[];
+      } | null = null;
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText);
+        } catch {
+          payload = null;
+        }
+      }
+
       if (res.status === 401 || res.status === 403) {
-        const errPayload = (await res.json().catch(() => null)) as {
-          error?: string;
-          message?: string;
-        } | null;
-        const detail = errPayload?.error || errPayload?.message;
+        const required = payload?.requiredScopes?.length
+          ? ` Required scopes: ${payload.requiredScopes.join(', ')}.`
+          : '';
+        const detail = payload?.error || payload?.message || rawText.trim().slice(0, 240);
         const msg =
           res.status === 403
-            ? `Buffer denied URL video import (403 — missing API key scopes). Generate a new Buffer API key with assets:write and assets:read enabled, then click "API Key" to update it.${detail ? ` (${detail})` : ''}`
+            ? `Buffer denied URL video import (403 — missing API key scopes).${required} Generate a new Buffer API key with assets:write and assets:read enabled, then click "API Key" to update it.${detail ? ` (${detail})` : ''}`
             : `Buffer rejected your API key (401). Update your Buffer Personal API key.${detail ? ` (${detail})` : ''}`;
         throw new BufferApiError('unauthorized', msg, res.status);
       }
       if (res.status === 429) {
+        const retryAfter = res.headers.get('retry-after');
         throw new BufferApiError(
           'rate_limited',
-          'Buffer upload rate limit reached. Please retry shortly.',
+          retryAfter
+            ? `Buffer upload rate limit reached. Retry in ${retryAfter}s.`
+            : 'Buffer upload rate limit reached. Please retry shortly.',
           429
         );
       }
 
-      const payload = (await res.json().catch(() => null)) as {
-        id?: string;
-        status?: string;
-        error?: string;
-        message?: string;
-      } | null;
-
       if ((res.status === 200 || res.status === 201 || res.status === 202) && payload?.id) {
+        const durationMs = Number(payload.video?.durationMs ?? 0);
         return {
           id: String(payload.id),
           status:
@@ -988,6 +1132,14 @@ export function createBufferClient(opts: BufferClientOptions) {
               : payload.status === 'failed'
                 ? 'failed'
                 : 'ready',
+          source: payload.source ?? input.url,
+          thumbnail: payload.thumbnail ?? null,
+          mimeType: payload.mimeType ?? 'video/mp4',
+          size: typeof payload.size === 'number' ? payload.size : null,
+          durationSeconds:
+            Number.isFinite(durationMs) && durationMs > 0
+              ? Math.round(durationMs / 1000)
+              : null,
         };
       }
 
@@ -995,30 +1147,44 @@ export function createBufferClient(opts: BufferClientOptions) {
         'upload_error',
         payload?.error ||
           payload?.message ||
+          rawText.trim().slice(0, 300) ||
           `Buffer could not ingest the video URL (HTTP ${res.status}).`,
         res.status
       );
     },
 
     /**
-     * Checks processing readiness of a Buffer media asset ID.
+     * Checks processing readiness of a Buffer media asset ID via
+     * `Query.assets` (`AssetsConnection { edges { node { id status ... } } }`).
      */
     async getAssetStatus(
       organizationId: string,
       assetId: string
     ): Promise<'ready' | 'processing' | 'failed'> {
       const data = await graphql<{
-        assets?: Array<{ id?: string; status?: string | null }>;
+        assets?: {
+          edges?: Array<{
+            node?: { id?: string; status?: string | null } | null;
+          }>;
+        };
       }>(`
         query CheckAssetStatus {
           assets(input: { organizationId: ${gqlString(organizationId)}, ids: [${gqlString(assetId)}] }) {
-            id
-            status
+            edges {
+              node {
+                id
+                status
+              }
+            }
           }
         }
       `);
-      const match = (data.assets ?? []).find((a) => a?.id === assetId);
-      const st = (match?.status || 'ready').toLowerCase();
+      const nodes = (data.assets?.edges ?? [])
+        .map((e) => e?.node)
+        .filter((n): n is NonNullable<typeof n> => Boolean(n?.id));
+      const match = nodes.find((a) => a.id === assetId);
+      if (!match) return 'failed';
+      const st = (match.status || 'ready').toLowerCase();
       if (st === 'processing' || st === 'uploading' || st === 'pending') return 'processing';
       if (st === 'failed' || st === 'error') return 'failed';
       return 'ready';
@@ -1036,74 +1202,113 @@ export function createBufferClient(opts: BufferClientOptions) {
         thumbnailOffsetMs?: number;
       };
       metadata?: VideoPublishMetadata;
-    }): Promise<{ id: string; text: string; dueAt?: string | null; status?: string | null }> {
+    }): Promise<{
+      id: string;
+      text: string;
+      dueAt?: string | null;
+      status?: string | null;
+      schedulingType?: 'automatic' | 'notification';
+    }> {
       const mode = input.mode ?? 'addToQueue';
-      const schedulingType =
+      const svc = normalizeServiceName(input.service);
+      const initialSchedulingType =
         input.schedulingType === 'notification' ? 'notification' : 'automatic';
       const duePart =
         mode === 'customScheduled' && input.dueAt
           ? `, dueAt: ${gqlString(input.dueAt)}`
           : '';
 
+      // Per Buffer docs: video.metadata.thumbnailOffset is only supported on
+      // Instagram, TikTok, and Pinterest (sending it on YouTube/Facebook fails validation).
       let assetsPart = '';
       if (input.videoAsset?.id) {
+        const allowThumbOffset = THUMBNAIL_OFFSET_SERVICES.has(svc);
         const thumbPart =
+          allowThumbOffset &&
           typeof input.videoAsset.thumbnailOffsetMs === 'number' &&
           Number.isFinite(input.videoAsset.thumbnailOffsetMs) &&
-          input.videoAsset.thumbnailOffsetMs >= 0
+          input.videoAsset.thumbnailOffsetMs > 0
             ? `, metadata: { thumbnailOffset: ${Math.round(input.videoAsset.thumbnailOffsetMs)} }`
             : '';
         assetsPart = `, assets: [{ video: { id: ${gqlString(input.videoAsset.id)}${thumbPart} } }]`;
       }
 
-      const metadataPart = buildMetadataGraphqlInput(input.service, input.metadata);
+      const metadataPart = buildMetadataGraphqlInput(
+        svc,
+        input.metadata,
+        Boolean(input.videoAsset?.id)
+      );
 
-      const data = await graphql<{
-        createPost?: {
-          __typename?: string;
-          post?: { id?: string; text?: string; dueAt?: string | null; status?: string | null };
-          message?: string;
-        };
-      }>(`
-        mutation CreateOmnichannelPost {
-          createPost(input: {
-            text: ${gqlString(input.text)},
-            channelId: ${gqlString(input.channelId)},
-            schedulingType: ${schedulingType},
-            mode: ${mode}${duePart}${assetsPart}${metadataPart}
-          }) {
-            __typename
-            ... on PostActionSuccess {
-              post {
-                id
-                text
-                dueAt
-                status
+      const submitWithScheduling = async (
+        schedType: 'automatic' | 'notification'
+      ) => {
+        // Per Buffer docs: YouTube descriptions cannot contain `<` or `>` when
+        // published automatically.
+        const postText =
+          svc === 'youtube' && schedType === 'automatic'
+            ? sanitizeYouTubeText(input.text, 5000)
+            : input.text;
+
+        const data = await graphql<{
+          createPost?: {
+            __typename?: string;
+            post?: { id?: string; text?: string; dueAt?: string | null; status?: string | null };
+            message?: string;
+          };
+        }>(`
+          mutation CreateOmnichannelPost {
+            createPost(input: {
+              text: ${gqlString(postText)},
+              channelId: ${gqlString(input.channelId)},
+              schedulingType: ${schedType},
+              mode: ${mode}${duePart}${assetsPart}${metadataPart}
+            }) {
+              __typename
+              ... on PostActionSuccess {
+                post {
+                  id
+                  text
+                  dueAt
+                  status
+                }
+              }
+              ... on MutationError {
+                message
               }
             }
-            ... on MutationError {
-              message
-            }
-            ... on Error {
-              message
-            }
           }
-        }
-      `);
+        `);
 
-      const res = data.createPost;
-      if (res?.post?.id) {
-        return {
-          id: String(res.post.id),
-          text: res.post.text ?? input.text,
-          dueAt: res.post.dueAt ?? input.dueAt ?? null,
-          status: res.post.status ?? null,
-        };
+        const res = data.createPost;
+        if (res?.post?.id) {
+          return {
+            id: String(res.post.id),
+            text: res.post.text ?? postText,
+            dueAt: res.post.dueAt ?? input.dueAt ?? null,
+            status: res.post.status ?? null,
+            schedulingType: schedType,
+          };
+        }
+        throw new BufferApiError(
+          'graphql_error',
+          res?.message || 'Buffer could not schedule this post.'
+        );
+      };
+
+      try {
+        return await submitWithScheduling(initialSchedulingType);
+      } catch (err) {
+        // Channels like Instagram Personal Profiles or Facebook Groups only
+        // support `notification` scheduling — automatically retry once if Buffer asks for it.
+        if (
+          initialSchedulingType === 'automatic' &&
+          err instanceof BufferApiError &&
+          /notification scheduling|use notification/i.test(err.message)
+        ) {
+          return await submitWithScheduling('notification');
+        }
+        throw err;
       }
-      throw new BufferApiError(
-        'graphql_error',
-        res?.message || 'Buffer could not schedule this post.'
-      );
     },
 
     /**
@@ -1143,9 +1348,6 @@ export function createBufferClient(opts: BufferClientOptions) {
             ... on MutationError {
               message
             }
-            ... on Error {
-              message
-            }
           }
         }
       `);
@@ -1182,9 +1384,6 @@ export function createBufferClient(opts: BufferClientOptions) {
               id
             }
             ... on MutationError {
-              message
-            }
-            ... on Error {
               message
             }
           }

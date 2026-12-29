@@ -6,13 +6,16 @@ import { isDeliverableUrl } from '@/lib/webhooks/ssrf';
 import { BufferApiError, createBufferClient } from '@/lib/marketing/buffer-client';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 180;
 
-const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v']);
+const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v', 'avi', 'webm']);
 const ALLOWED_VIDEO_MIMES = new Set([
   'video/mp4',
   'video/quicktime',
   'video/x-m4v',
+  'video/x-msvideo',
+  'video/avi',
+  'video/webm',
   'application/octet-stream',
 ]);
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB Buffer single-request Tus ceiling
@@ -31,6 +34,15 @@ function inferFilenameFromUrl(rawUrl: string): string {
     return ALLOWED_VIDEO_EXTENSIONS.has(ext) ? seg : `${seg.slice(0, 40) || 'video'}.mp4`;
   } catch {
     return 'video.mp4';
+  }
+}
+
+function decodeHeaderValue(raw: string | null): string {
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
   }
 }
 
@@ -98,10 +110,13 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/videos/upload
- * Accepts either:
- *   - `multipart/form-data` with a local MP4/MOV/M4V file (uploaded via Tus to Buffer)
- *   - `application/json` with `{ url, title, filename, thumbnail_offset_ms, duration_seconds }`
- *     (ingested directly by Buffer's `/uploads/url` service after SSRF validation)
+ * Accepts:
+ *   1. Raw binary video stream (`Content-Type: video/*` or `application/octet-stream`
+ *      with `X-Video-Filename` + `Content-Length`) — zero-copy streamed straight to
+ *      Buffer's Tus 1.0.0 upload endpoint so large clips never spike container memory.
+ *   2. `multipart/form-data` with a local MP4/MOV/M4V/AVI/WEBM file.
+ *   3. `application/json` with `{ url, title, filename, thumbnail_offset_ms, duration_seconds }`
+ *      ingested by Buffer's `/uploads/url` service after SSRF validation.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -124,14 +139,134 @@ export async function POST(request: NextRequest) {
     const orgId = integration.organization_id as string;
     const client = createBufferClient({ apiKey });
 
-    const contentType = request.headers.get('content-type') || '';
+    const contentType = (request.headers.get('content-type') || '').toLowerCase();
+    const mimeBase = contentType.split(';')[0]?.trim() || '';
 
-    // Mode A: Direct local file upload (multipart/form-data)
+    // Mode A1: Raw binary streaming upload (preferred by browser composer for real progress & low RAM)
+    if (
+      mimeBase.startsWith('video/') ||
+      mimeBase === 'application/octet-stream' ||
+      request.headers.has('x-video-filename')
+    ) {
+      const filename = decodeHeaderValue(request.headers.get('x-video-filename')) || 'video.mp4';
+      const ext = extractExtension(filename);
+      if (
+        !ALLOWED_VIDEO_EXTENSIONS.has(ext) &&
+        !ALLOWED_VIDEO_MIMES.has(mimeBase)
+      ) {
+        return NextResponse.json(
+          { error: 'Unsupported video format. Buffer supports MP4, MOV, M4V, AVI, and WebM files.' },
+          { status: 400 }
+        );
+      }
+
+      const contentLengthHeader =
+        request.headers.get('x-video-size') || request.headers.get('content-length');
+      const declaredSize = contentLengthHeader ? Number(contentLengthHeader) : NaN;
+      if (Number.isFinite(declaredSize) && (declaredSize <= 0 || declaredSize > MAX_UPLOAD_BYTES)) {
+        return NextResponse.json(
+          {
+            error:
+              'Video must be between 1 byte and 100 MB for direct upload. Use Import URL for larger hosted videos.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const titleHeader = decodeHeaderValue(request.headers.get('x-video-title'));
+      const title =
+        (titleHeader || filename.replace(/\.[^.]+$/, '') || 'Untitled Video').slice(0, 140);
+      const thumbOffsetRaw = Number(request.headers.get('x-video-thumbnail-offset-ms') ?? 0);
+      const thumbnailOffsetMs =
+        Number.isFinite(thumbOffsetRaw) && thumbOffsetRaw >= 0
+          ? Math.round(thumbOffsetRaw)
+          : 0;
+      const durationRaw = Number(request.headers.get('x-video-duration-seconds') ?? 0);
+      const declaredDuration =
+        Number.isFinite(durationRaw) && durationRaw > 0 ? Math.round(durationRaw) : null;
+
+      const resolvedMime =
+        mimeBase.startsWith('video/') ? mimeBase : ext === 'mov' ? 'video/quicktime' : 'video/mp4';
+
+      let uploaded;
+      let finalSizeBytes: number;
+      if (request.body && Number.isFinite(declaredSize) && declaredSize > 0) {
+        finalSizeBytes = Math.round(declaredSize);
+        uploaded = await client.uploadVideoFile({
+          stream: request.body,
+          byteLength: finalSizeBytes,
+          filename,
+          organizationId: orgId,
+          mimeType: resolvedMime,
+        });
+      } else {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        finalSizeBytes = bytes.byteLength;
+        if (finalSizeBytes <= 0 || finalSizeBytes > MAX_UPLOAD_BYTES) {
+          return NextResponse.json(
+            {
+              error:
+                'Video must be between 1 byte and 100 MB for direct upload. Use Import URL for larger hosted videos.',
+            },
+            { status: 400 }
+          );
+        }
+        uploaded = await client.uploadVideoFile({
+          bytes,
+          byteLength: finalSizeBytes,
+          filename,
+          organizationId: orgId,
+          mimeType: resolvedMime,
+        });
+      }
+
+      const { data: assetRow, error: insErr } = await ctx.supabase
+        .from('buffer_video_assets')
+        .insert({
+          account_id: ctx.accountId,
+          user_id: ctx.userId,
+          title,
+          filename,
+          mime_type: uploaded.mimeType || resolvedMime,
+          file_size_bytes: uploaded.size ?? finalSizeBytes,
+          duration_seconds: declaredDuration ?? uploaded.durationSeconds ?? null,
+          source_url: uploaded.source ?? null,
+          thumbnail_url: uploaded.thumbnail ?? null,
+          thumbnail_offset_ms: thumbnailOffsetMs,
+          buffer_asset_id: uploaded.id,
+          buffer_status: uploaded.status,
+        })
+        .select('*')
+        .single();
+
+      if (insErr) throw insErr;
+
+      serverCache.invalidatePrefix(`marketing:videos:${ctx.accountId}`);
+      return NextResponse.json({ ok: true, asset: assetRow }, { status: 201 });
+    }
+
+    // Mode A2: Direct local file upload via multipart/form-data
     if (contentType.includes('multipart/form-data')) {
-      const formData = await request.formData();
+      let formData: FormData;
+      try {
+        formData = await request.formData();
+      } catch (parseErr) {
+        console.error('[videos/upload] multipart parse failed:', parseErr);
+        return NextResponse.json(
+          {
+            error:
+              'Could not read the uploaded video stream (connection interrupted or payload exceeded server limit). Please retry.',
+          },
+          { status: 400 }
+        );
+      }
+
       const file = formData.get('file');
       if (!(file instanceof File)) {
-        return NextResponse.json({ error: 'Attach a video file (MP4, MOV, or M4V).' }, { status: 400 });
+        return NextResponse.json(
+          { error: 'Attach a video file (MP4, MOV, M4V, AVI, or WebM).' },
+          { status: 400 }
+        );
       }
 
       const ext = extractExtension(file.name);
@@ -140,14 +275,17 @@ export async function POST(request: NextRequest) {
         !ALLOWED_VIDEO_MIMES.has(file.type.toLowerCase())
       ) {
         return NextResponse.json(
-          { error: 'Unsupported video format. Buffer supports MP4, MOV, and M4V files.' },
+          { error: 'Unsupported video format. Buffer supports MP4, MOV, M4V, AVI, and WebM files.' },
           { status: 400 }
         );
       }
 
       if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
         return NextResponse.json(
-          { error: 'Video must be between 1 byte and 100 MB for direct upload. Use URL import for larger hosted videos.' },
+          {
+            error:
+              'Video must be between 1 byte and 100 MB for direct upload. Use Import URL for larger hosted videos.',
+          },
           { status: 400 }
         );
       }
@@ -169,6 +307,7 @@ export async function POST(request: NextRequest) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const uploaded = await client.uploadVideoFile({
         bytes,
+        byteLength: bytes.byteLength,
         filename: file.name,
         organizationId: orgId,
         mimeType: file.type || 'video/mp4',
@@ -181,9 +320,11 @@ export async function POST(request: NextRequest) {
           user_id: ctx.userId,
           title,
           filename: file.name,
-          mime_type: file.type || 'video/mp4',
-          file_size_bytes: file.size,
-          duration_seconds: durationSeconds,
+          mime_type: uploaded.mimeType || file.type || 'video/mp4',
+          file_size_bytes: uploaded.size ?? file.size,
+          duration_seconds: durationSeconds ?? uploaded.durationSeconds ?? null,
+          source_url: uploaded.source ?? null,
+          thumbnail_url: uploaded.thumbnail ?? null,
           thumbnail_offset_ms: thumbnailOffsetMs,
           buffer_asset_id: uploaded.id,
           buffer_status: uploaded.status,
@@ -206,7 +347,7 @@ export async function POST(request: NextRequest) {
     const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
     if (!rawUrl || !/^https:\/\//i.test(rawUrl)) {
       return NextResponse.json(
-        { error: 'Provide a valid public HTTPS video URL (MP4, MOV, or M4V).' },
+        { error: 'Provide a valid public HTTPS video URL (MP4, MOV, M4V, AVI, or WebM).' },
         { status: 400 }
       );
     }
@@ -276,10 +417,11 @@ export async function POST(request: NextRequest) {
         user_id: ctx.userId,
         title,
         filename,
-        mime_type: 'video/mp4',
-        file_size_bytes: 0,
-        duration_seconds: durationSeconds,
-        source_url: rawUrl,
+        mime_type: uploaded.mimeType || 'video/mp4',
+        file_size_bytes: uploaded.size ?? 0,
+        duration_seconds: durationSeconds ?? uploaded.durationSeconds ?? null,
+        source_url: uploaded.source ?? rawUrl,
+        thumbnail_url: uploaded.thumbnail ?? null,
         thumbnail_offset_ms: thumbnailOffsetMs,
         buffer_asset_id: uploaded.id,
         buffer_status: uploaded.status,
@@ -305,6 +447,7 @@ export async function POST(request: NextRequest) {
                 : 502;
       return NextResponse.json({ error: err.message, code: err.code }, { status });
     }
+    console.error('[videos/upload] unexpected error:', err);
     return toErrorResponse(err);
   }
 }

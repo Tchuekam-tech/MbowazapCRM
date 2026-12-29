@@ -87,6 +87,7 @@ export async function POST(request: NextRequest) {
     let bufferAssetId =
       typeof body.buffer_asset_id === 'string' ? body.buffer_asset_id.trim() : '';
     let videoUrl = typeof body.video_url === 'string' ? body.video_url.trim() : null;
+    let thumbnailUrl: string | null = null;
     let videoTitle = typeof body.video_title === 'string' ? body.video_title.trim() : null;
     let thumbOffsetMs =
       typeof body.thumbnail_offset_ms === 'number' &&
@@ -94,6 +95,8 @@ export async function POST(request: NextRequest) {
       body.thumbnail_offset_ms >= 0
         ? Math.round(body.thumbnail_offset_ms)
         : undefined;
+    let assetRowId: string | null = null;
+    let assetStatus: string | null = null;
 
     if (typeof body.asset_id === 'string' && body.asset_id.trim()) {
       const { data: assetRow } = await ctx.supabase
@@ -109,8 +112,11 @@ export async function POST(request: NextRequest) {
           { status: 404 }
         );
       }
+      assetRowId = String(assetRow.id);
+      assetStatus = String(assetRow.buffer_status ?? 'ready');
       bufferAssetId = String(assetRow.buffer_asset_id);
       if (!videoUrl && assetRow.source_url) videoUrl = String(assetRow.source_url);
+      if (assetRow.thumbnail_url) thumbnailUrl = String(assetRow.thumbnail_url);
       if (!videoTitle && assetRow.title) videoTitle = String(assetRow.title);
       if (thumbOffsetMs === undefined && typeof assetRow.thumbnail_offset_ms === 'number') {
         thumbOffsetMs = assetRow.thumbnail_offset_ms;
@@ -126,6 +132,35 @@ export async function POST(request: NextRequest) {
 
     const apiKey = decrypt(integration.api_key_encrypted as string);
     const client = createBufferClient({ apiKey });
+
+    // If the asset was still processing in Buffer (e.g. async URL import), re-check before createPost
+    if (assetRowId && assetStatus === 'processing') {
+      const latestStatus = await client
+        .getAssetStatus(integration.organization_id as string, bufferAssetId)
+        .catch(() => 'processing' as const);
+      if (latestStatus !== 'processing') {
+        await ctx.supabase
+          .from('buffer_video_assets')
+          .update({ buffer_status: latestStatus })
+          .eq('account_id', ctx.accountId)
+          .eq('id', assetRowId);
+      }
+      if (latestStatus === 'processing') {
+        return NextResponse.json(
+          {
+            error:
+              'Buffer is still processing this video. Wait a few seconds and try publishing again.',
+          },
+          { status: 409 }
+        );
+      }
+      if (latestStatus === 'failed') {
+        return NextResponse.json(
+          { error: 'Buffer could not process this video asset. Please upload the clip again.' },
+          { status: 422 }
+        );
+      }
+    }
     const serviceByChannel = new Map(
       ((channels ?? []) as Array<{ buffer_channel_id: string; service: string }>).map((c) => [
         c.buffer_channel_id,
@@ -143,26 +178,50 @@ export async function POST(request: NextRequest) {
       3,
       async (channelId: string) => {
         const service = serviceByChannel.get(channelId) ?? 'social';
-        // Ensure YouTube always carries required title & categoryId even when multi-posting
-        const channelMeta: VideoPublishMetadata | undefined =
-          service === 'youtube'
-            ? {
-                ...metadata,
-                youtube: {
-                  title:
-                    metadata?.youtube?.title?.trim() ||
-                    videoTitle ||
-                    text.slice(0, 95) ||
-                    'New Video',
-                  type: metadata?.youtube?.type ?? 'short',
-                  categoryId: metadata?.youtube?.categoryId || '22',
-                  privacy: metadata?.youtube?.privacy ?? 'public',
-                  madeForKids: Boolean(metadata?.youtube?.madeForKids),
-                  notifySubscribers: metadata?.youtube?.notifySubscribers ?? true,
-                  embeddable: metadata?.youtube?.embeddable ?? true,
-                },
-              }
-            : metadata;
+        // Ensure required per-platform metadata is always populated accurately
+        // even when multi-posting across YouTube, Facebook, Instagram, and TikTok.
+        let channelMeta: VideoPublishMetadata | undefined = metadata;
+        if (service === 'youtube') {
+          channelMeta = {
+            ...metadata,
+            youtube: {
+              title:
+                metadata?.youtube?.title?.trim() ||
+                videoTitle ||
+                text.slice(0, 95) ||
+                'New Video',
+              type: metadata?.youtube?.type ?? 'short',
+              categoryId: metadata?.youtube?.categoryId || '22',
+              privacy: metadata?.youtube?.privacy ?? 'public',
+              madeForKids: Boolean(metadata?.youtube?.madeForKids),
+              notifySubscribers: metadata?.youtube?.notifySubscribers ?? true,
+              embeddable: metadata?.youtube?.embeddable ?? true,
+            },
+          };
+        } else if (service === 'facebook') {
+          channelMeta = {
+            ...metadata,
+            facebook: {
+              type: metadata?.facebook?.type ?? 'reel',
+              firstComment:
+                metadata?.facebook?.type === 'post'
+                  ? metadata?.facebook?.firstComment
+                  : undefined,
+            },
+          };
+        } else if (service === 'instagram') {
+          channelMeta = {
+            ...metadata,
+            instagram: {
+              type: metadata?.instagram?.type ?? 'reel',
+              shouldShareToFeed: metadata?.instagram?.shouldShareToFeed !== false,
+              firstComment:
+                metadata?.instagram?.type !== 'story'
+                  ? metadata?.instagram?.firstComment
+                  : undefined,
+            },
+          };
+        }
 
         try {
           const created = await client.createPost({
@@ -184,6 +243,7 @@ export async function POST(request: NextRequest) {
             ok: true as const,
             postId: created.id,
             dueAt: created.dueAt ?? dueAt ?? null,
+            schedulingType: created.schedulingType ?? schedulingType,
             status:
               created.status?.toLowerCase() ||
               (mode === 'shareNow' ? 'sent' : 'scheduled'),
@@ -236,11 +296,10 @@ export async function POST(request: NextRequest) {
         media_type: 'video',
         video_asset_id: bufferAssetId,
         video_url: videoUrl,
+        ...(thumbnailUrl ? { thumbnail_url: thumbnailUrl } : {}),
         thumbnail_offset_ms: thumbOffsetMs ?? null,
         video_title:
           (r.service === 'youtube' ? metadata?.youtube?.title : null) ||
-          (r.service === 'tiktok' ? metadata?.tiktok?.title : null) ||
-          (r.service === 'facebook' ? metadata?.facebook?.title : null) ||
           videoTitle,
         post_format: format,
         linked_growth_slug: growthSlug,

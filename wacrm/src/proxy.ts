@@ -9,6 +9,7 @@ export async function proxy(request: NextRequest) {
   if (
     pathname.startsWith('/_next/') ||
     pathname === '/api/health' ||
+    pathname === '/api/videos/upload' ||
     pathname === '/api/whatsapp/webhook' ||
     pathname.startsWith('/api/v1/') ||
     pathname === '/api/mbowazap/events' ||
@@ -134,6 +135,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/|favicon.ico|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|privacy|terms|data-deletion|pwa-icon/|api/health|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/whatsapp/broadcast/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/|favicon.ico|icon|apple-icon|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|privacy|terms|data-deletion|pwa-icon/|api/health|api/videos/upload|api/mbowazap/events|api/mbowazap/media|api/cron/tick|api/marketing/sequences/cron|api/whatsapp/broadcast/cron|api/automations/cron|api/flows/cron|go/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }
