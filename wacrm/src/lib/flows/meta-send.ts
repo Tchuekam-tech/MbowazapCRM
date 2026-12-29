@@ -193,7 +193,7 @@ export async function engineSendText(
     status: 'sent',
     ai_generated: args.aiGenerated ?? false,
   })
-  if (msgErr) {
+  if (msgErr && (msgErr as { code?: string }).code !== '23505') {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
 
@@ -205,6 +205,7 @@ export async function engineSendText(
       updated_at: new Date().toISOString(),
     })
     .eq('id', args.conversationId)
+    .eq('account_id', args.accountId)
 
   return { whatsapp_message_id: waMessageId }
 }
@@ -345,7 +346,7 @@ export async function engineSendMedia(
     message_id: waMessageId,
     status: 'sent',
   })
-  if (msgErr) {
+  if (msgErr && (msgErr as { code?: string }).code !== '23505') {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
 
@@ -357,6 +358,7 @@ export async function engineSendMedia(
       updated_at: new Date().toISOString(),
     })
     .eq('id', args.conversationId)
+    .eq('account_id', args.accountId)
 
   return { whatsapp_message_id: waMessageId }
 }
@@ -544,7 +546,7 @@ async function sendInteractiveViaMeta(
     message_id: waMessageId,
     status: 'sent',
   })
-  if (msgErr) {
+  if (msgErr && (msgErr as { code?: string }).code !== '23505') {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
 
@@ -556,6 +558,7 @@ async function sendInteractiveViaMeta(
       updated_at: new Date().toISOString(),
     })
     .eq('id', input.conversationId)
+    .eq('account_id', input.accountId)
 
   return { whatsapp_message_id: waMessageId }
 }

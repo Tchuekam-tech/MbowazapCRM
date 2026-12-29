@@ -1,40 +1,19 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { hasServiceRoleKey, supabaseAdmin } from '@/lib/flows/admin-client'
 import { resolveFallbackPolicy } from '@/lib/flows/fallback'
 
-/**
- * Sweep abandoned active flow runs.
- *
- * Reads each active run's parent-flow `fallback_policy.on_timeout_hours`
- * to compute the staleness cutoff (default 24h), then marks any run
- * past its cutoff as `timed_out`. Writes a matching `flow_run_events`
- * row for the audit trail.
- *
- * Without this sweep, a customer who abandons a flow mid-conversation
- * keeps a row in `idx_one_active_run_per_contact` (the partial unique
- * index on `flow_runs WHERE status='active'`) forever — blocking any
- * new triggers for them. The cron is therefore not optional.
- *
- * Auth: re-uses `AUTOMATION_CRON_SECRET` so operators only have one
- * secret to provision. The two endpoints (`/api/automations/cron`
- * and this one) are independent operations; we keep them on separate
- * URLs so one failing doesn't block the other.
- *
- * Hosting: hit on a schedule (Vercel Cron / GitHub Actions / external
- * pinger). A 5-minute interval is more than enough for a 24h timeout
- * default; once per hour would also be acceptable for low-volume
- * tenants.
- */
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
 export async function GET(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
   if (!expected) {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }
-  // Constant-time compare so an attacker who can hit the endpoint
-  // can't recover the secret byte-by-byte from response-time deltas.
-  // Length pre-check is required by timingSafeEqual (throws otherwise)
-  // and leaks only the length itself, which isn't sensitive.
+  if (!hasServiceRoleKey()) {
+    return NextResponse.json({ error: 'service role key not configured' }, { status: 503 })
+  }
   const supplied = request.headers.get('x-cron-secret') ?? ''
   const suppliedBuf = Buffer.from(supplied)
   const expectedBuf = Buffer.from(expected)
@@ -48,19 +27,20 @@ export async function GET(request: Request) {
   const admin = supabaseAdmin()
   const now = new Date()
 
-  // Pull all currently-active runs along with their parent flow's
-  // fallback_policy. Joined in one query — the small set of active
-  // runs per tenant keeps this cheap.
+  // Order oldest-first so stale abandoned runs are always swept first even
+  // when >500 active runs exist across tenants.
   const { data: runs, error } = await admin
     .from('flow_runs')
     .select(
       'id, flow_id, user_id, contact_id, last_advanced_at, flows ( fallback_policy )',
     )
     .eq('status', 'active')
+    .order('last_advanced_at', { ascending: true })
+    .limit(500)
 
   if (error) {
     console.error('[flows-cron] active-run scan failed:', error.message)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to scan active flow runs' }, { status: 500 })
   }
   if (!runs?.length) return NextResponse.json({ swept: 0 })
 

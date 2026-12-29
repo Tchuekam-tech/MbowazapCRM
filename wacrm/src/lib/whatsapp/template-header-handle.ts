@@ -74,7 +74,49 @@ export async function ensureMediaHeaderHandle(
     throw new Error(`Header ${kind} must be ${spec.formats} (got ${contentType}).`)
   }
 
-  const bytes = new Uint8Array(await res.arrayBuffer())
+  const contentLengthRaw = res.headers.get('content-length')
+  if (contentLengthRaw) {
+    const declaredLen = Number(contentLengthRaw)
+    if (Number.isFinite(declaredLen) && declaredLen > spec.maxBytes) {
+      throw new Error(
+        `Header ${kind} is ${(declaredLen / 1024 / 1024).toFixed(1)} MB — Meta's limit is ${spec.maxBytes / 1024 / 1024} MB.`,
+      )
+    }
+  }
+
+  let bytes: Uint8Array
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          total += value.byteLength
+          if (total > spec.maxBytes) {
+            await reader.cancel().catch(() => {})
+            throw new Error(
+              `Header ${kind} is ${(total / 1024 / 1024).toFixed(1)} MB — Meta's limit is ${spec.maxBytes / 1024 / 1024} MB.`,
+            )
+          }
+          chunks.push(value)
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+  } else {
+    bytes = new Uint8Array(await res.arrayBuffer())
+  }
+
   if (bytes.byteLength === 0) {
     throw new Error(`Header ${kind} is empty.`)
   }

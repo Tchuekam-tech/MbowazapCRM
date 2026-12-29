@@ -124,7 +124,7 @@ export async function POST(request: Request) {
       }
     );
 
-    if (Array.isArray(body.tags)) {
+    if (created && Array.isArray(body.tags)) {
       await setContactTags(
         ctx.supabase,
         ctx.accountId,

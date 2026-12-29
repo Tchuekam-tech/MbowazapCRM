@@ -92,15 +92,40 @@ function seedsToTree(seeds: BuilderStepInput[]): BuilderStepInput[] {
     ...s,
     branches: { yes: [], no: [] },
   }))
+
+  // Detect out-of-bounds or cyclic parent_index pointers so malformed inputs
+  // never throw TypeError or cause stack overflow during tree walk.
+  const hasCycle = (startIdx: number): boolean => {
+    const visited = new Set<number>()
+    let cur: number | null | undefined = startIdx
+    while (cur != null) {
+      if (visited.has(cur)) return true
+      visited.add(cur)
+      const next: number | null | undefined = seeds[cur]?.parent_index
+      if (next == null) return false
+      if (!Number.isInteger(next) || next < 0 || next >= seeds.length) return true
+      cur = next
+    }
+    return false
+  }
+
   const roots: BuilderStepInput[] = []
   nodes.forEach((n, i) => {
     const seed = seeds[i]
-    if (seed.parent_index == null) {
+    const pIdx = seed.parent_index
+    if (
+      pIdx == null ||
+      !Number.isInteger(pIdx) ||
+      pIdx < 0 ||
+      pIdx >= nodes.length ||
+      pIdx === i ||
+      hasCycle(i)
+    ) {
       roots.push(n)
     } else {
-      const parent = nodes[seed.parent_index]
+      const parent = nodes[pIdx]!
       parent.branches = parent.branches ?? { yes: [], no: [] }
-      const bucket = (seed.branch ?? 'yes') as 'yes' | 'no'
+      const bucket = seed.branch === 'no' ? 'no' : 'yes'
       ;(parent.branches[bucket] ??= []).push(n)
     }
   })

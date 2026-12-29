@@ -36,6 +36,7 @@ import { supabaseAdmin } from "./admin-client";
 import {
   checkAutomationAllowed,
   isAutomationBlockedError,
+  takeoverConversation,
 } from "@/lib/ai/reply-control";
 import { logReplyControl } from "@/lib/ai/reply-control-log";
 import {
@@ -317,14 +318,15 @@ async function isDuplicateInbound(
   contactId: string,
   metaMessageId: string,
 ): Promise<boolean> {
-  // Fetch ALL run ids for this contact in this account (active +
-  // historical). Bounded by how many flows the customer has been
-  // through — small.
+  // Fetch recent run ids for this contact in this account (capped to stay
+  // well within PostgREST URL length limits on `.in(...)`).
   const { data: runs } = await db
     .from("flow_runs")
     .select("id")
     .eq("account_id", accountId)
-    .eq("contact_id", contactId);
+    .eq("contact_id", contactId)
+    .order("created_at", { ascending: false })
+    .limit(50);
   if (!runs?.length) return false;
   const runIds = runs.map((r) => (r as { id: string }).id);
 
@@ -423,11 +425,11 @@ async function sendButtonsAndSuspend(
     node_type: "send_buttons",
     whatsapp_message_id,
   });
-  // Look up our internal message id so we can stash it on the run.
-  // Cheap — indexed on `messages.message_id`.
+  // Look up our internal message id scoped to this conversation.
   const { data: msg } = await db
     .from("messages")
     .select("id")
+    .eq("conversation_id", run.conversation_id!)
     .eq("message_id", whatsapp_message_id)
     .maybeSingle();
   await db
@@ -474,6 +476,7 @@ async function sendListAndSuspend(
   const { data: msg } = await db
     .from("messages")
     .select("id")
+    .eq("conversation_id", run.conversation_id!)
     .eq("message_id", whatsapp_message_id)
     .maybeSingle();
   await db
@@ -491,20 +494,37 @@ async function executeHandoff(
   node: FlowNodeRow,
 ): Promise<void> {
   const cfg = node.config as { assign_to?: string; note?: string };
+  let verifiedAssignee: string | null = null;
+  if (cfg.assign_to) {
+    const { data: member } = await db
+      .from("profiles")
+      .select("user_id")
+      .eq("account_id", run.account_id)
+      .eq("user_id", cfg.assign_to)
+      .maybeSingle();
+    if (member?.user_id) verifiedAssignee = member.user_id as string;
+  }
   const convUpdate: Record<string, unknown> = {
     status: "pending",
     updated_at: new Date().toISOString(),
   };
-  if (cfg.assign_to) convUpdate.assigned_agent_id = cfg.assign_to;
+  if (verifiedAssignee) convUpdate.assigned_agent_id = verifiedAssignee;
   if (run.conversation_id) {
     await db
       .from("conversations")
       .update(convUpdate)
-      .eq("id", run.conversation_id);
+      .eq("id", run.conversation_id)
+      .eq("account_id", run.account_id);
+    // Pause AI auto-reply & automation so the human agent owns the thread.
+    await takeoverConversation(db, run.conversation_id, {
+      reason: "flow_handoff",
+      handlerId: verifiedAssignee ?? undefined,
+      accountId: run.account_id,
+    });
   }
   await logEvent(db, run.id, "handoff", node.node_key, {
     note: cfg.note ?? null,
-    assigned_to: cfg.assign_to ?? null,
+    assigned_to: verifiedAssignee,
   });
   await endRun(db, run.id, "handed_off", "handoff_node");
 }
@@ -1230,7 +1250,12 @@ async function handleReplyForActiveRun(
       await db
         .from("conversations")
         .update({ status: "pending", updated_at: new Date().toISOString() })
-        .eq("id", run.conversation_id);
+        .eq("id", run.conversation_id)
+        .eq("account_id", run.account_id);
+      await takeoverConversation(db, run.conversation_id, {
+        reason: "flow_fallback_handoff",
+        accountId: run.account_id,
+      });
     }
     await logEvent(db, run.id, "handoff", run.current_node_key, {
       reason: "fallback_exhausted",

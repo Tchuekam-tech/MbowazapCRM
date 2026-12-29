@@ -160,6 +160,31 @@ BEGIN
       'account-management RPC still executable by anon — migration 056 did not apply';
   END IF;
 
+  -- 058 locks profiles INSERT, accounts.owner_user_id, direct invitation RPC
+  -- execution, and adds atomic promo coupon redemption + jarvis run lock.
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'profiles'
+      AND policyname = 'profiles_insert'
+  ) THEN
+    RAISE EXCEPTION 'profiles_insert policy still exists — migration 058 did not apply';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname IN ('peek_invitation', 'redeem_invitation', 'redeem_invitation_for_user', 'redeem_promo_coupon')
+      AND (has_function_privilege('anon', oid, 'EXECUTE')
+           OR has_function_privilege('authenticated', oid, 'EXECUTE'))
+  ) THEN
+    RAISE EXCEPTION 'invitation or coupon RPC still executable by anon/authenticated — migration 058 did not apply';
+  END IF;
+
+  IF to_regclass('public.idx_jarvis_runs_one_running') IS NULL THEN
+    RAISE EXCEPTION 'idx_jarvis_runs_one_running is missing — migration 058 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

@@ -527,6 +527,17 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
     h.state.nodes = nodesEndingIn("choose");
     h.state.events = [];
     h.state.updates = [];
+    h.state.conversations = [
+      {
+        id: "cv-1",
+        account_id: "acct-1",
+        automation_state: "active",
+        automation_version: 1,
+        ai_autoreply_disabled: false,
+        ai_paused_until: null,
+        assigned_agent_id: null,
+      },
+    ];
   });
 
   it("send_buttons after collect_input renders body, header and button titles", async () => {
@@ -634,6 +645,7 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
 describe("reply engine control: human takeover mid-flow", () => {
   const ACTIVE_CONV = {
     id: "cv-1",
+    account_id: "acct-1",
     automation_state: "active",
     automation_version: 1,
     ai_autoreply_disabled: false,

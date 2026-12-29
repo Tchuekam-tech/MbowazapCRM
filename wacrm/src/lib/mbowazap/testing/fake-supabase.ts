@@ -56,7 +56,13 @@ export class FakeDb {
   }
 
   seed(table: string, rows: Row[]): void {
-    for (const row of rows) this.rows(table).push({ id: randomUUID(), ...row });
+    for (const row of rows) {
+      const next: Row = { id: randomUUID(), ...row };
+      if (table === 'contacts' && typeof next.phone === 'string') {
+        next.phone_normalized = next.phone.replace(/[^0-9]/g, '');
+      }
+      this.rows(table).push(next);
+    }
   }
 
   takeFailure(table: string, op: string): DbError | null {
@@ -290,7 +296,10 @@ class FakeQuery implements PromiseLike<Result> {
       case 'insert': {
         const created: Row[] = [];
         for (const value of this.payload) {
-          const row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
+          const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
+          if (this.table === 'contacts' && typeof row.phone === 'string') {
+            row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
+          }
           const clash = this.db.violation(this.table, row);
           if (clash) return { data: null, error: clash };
           rows.push(row);
@@ -307,9 +316,15 @@ class FakeQuery implements PromiseLike<Result> {
           if (existing) {
             if (this.upsertOpts.ignoreDuplicates) continue;
             Object.assign(existing, value);
+            if (this.table === 'contacts' && typeof existing.phone === 'string') {
+              existing.phone_normalized = existing.phone.replace(/[^0-9]/g, '');
+            }
             affected.push(existing);
           } else {
-            const row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
+            const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
+            if (this.table === 'contacts' && typeof row.phone === 'string') {
+              row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
+            }
             const clash = this.db.violation(this.table, row);
             if (clash) return { data: null, error: clash };
             rows.push(row);
@@ -325,7 +340,12 @@ class FakeQuery implements PromiseLike<Result> {
           const clash = this.db.violation(this.table, { ...row, ...this.patch }, row);
           if (clash) return { data: null, error: clash };
         }
-        for (const row of targets) Object.assign(row, this.patch);
+        for (const row of targets) {
+          Object.assign(row, this.patch);
+          if (this.table === 'contacts' && typeof row.phone === 'string') {
+            row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
+          }
+        }
         return this.returning ? this.shape(targets) : { data: null, error: null };
       }
 

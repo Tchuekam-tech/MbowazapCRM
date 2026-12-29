@@ -25,6 +25,14 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton, SkeletonCard } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { VideoPerformanceTab } from '@/components/videos/video-performance-tab';
 import { VideoComposerTab } from '@/components/videos/video-composer-tab';
 import { VideoScheduleTab } from '@/components/videos/video-schedule-tab';
@@ -68,9 +76,10 @@ function VideoStudioInner() {
   const [syncing, setSyncing] = useState(false);
   const [preselectedAssetId, setPreselectedAssetId] = useState<string | null>(null);
 
-  // Buffer onboarding form state (when not yet connected)
+  // Buffer onboarding / key rotation form state
   const [apiKey, setApiKey] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [keyDialogOpen, setKeyDialogOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoadError(null);
@@ -111,6 +120,7 @@ function VideoStudioInner() {
         `Buffer connected! Synced ${data.sync?.channelsSynced ?? 0} channel(s).`,
       );
       setApiKey('');
+      setKeyDialogOpen(false);
       await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Connection failed');
@@ -171,6 +181,16 @@ function VideoStudioInner() {
         actions={
           report?.connected ? (
             <div className="flex flex-wrap items-center gap-2">
+              {canAdmin && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setKeyDialogOpen(true)}
+                >
+                  <KeyRound className="size-3.5" />
+                  API Key
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -459,6 +479,53 @@ function VideoStudioInner() {
               </span>
             </div>
           )}
+
+          <Dialog open={keyDialogOpen} onOpenChange={setKeyDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Update Buffer Personal API Key</DialogTitle>
+                <DialogDescription>
+                  Buffer API keys keep the scopes selected at creation time. To upload and track videos, generate a new key at{' '}
+                  <span className="font-mono">publish.buffer.com/settings/api</span> with{' '}
+                  <span className="font-mono">assets:write</span>,{' '}
+                  <span className="font-mono">assets:read</span>, and{' '}
+                  <span className="font-mono">insightsRead</span> enabled.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleConnectBuffer} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="rotate-buffer-key" className="text-xs">
+                    New Buffer Personal API Key
+                  </Label>
+                  <div className="relative">
+                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="rotate-buffer-key"
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder="Paste your new Buffer API key…"
+                      className="pl-9 font-mono text-xs"
+                      required
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setKeyDialogOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={connecting}>
+                    {connecting && <Loader2 className="size-4 animate-spin" />}
+                    Save &amp; Re-sync
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         </>
       )}
     </div>

@@ -45,16 +45,38 @@ interface Entry {
 
 const buckets = new Map<string, Entry>();
 
-// Opportunistic cleanup. Running a sweep on every call would be
-// quadratic; running it 1-in-N lets the Map self-drain without a
-// background timer.
+// Opportunistic cleanup & hard size ceiling so attacker-rotated IP keys
+// cannot exhaust heap inside a single window.
 const LIGHT_SWEEP_EVERY = 1000;
+const MAX_BUCKETS = 10_000;
 let callsSinceSweep = 0;
 
 function sweepExpired(now: number) {
   for (const [k, v] of buckets) {
     if (v.resetAt <= now) buckets.delete(k);
   }
+}
+
+/**
+ * Extract the best-effort client IP for per-IP rate limiting, preferring
+ * platform-verified proxy headers (`x-vercel-forwarded-for`, `cf-connecting-ip`,
+ * `x-real-ip`) before falling back to the rightmost entry of `x-forwarded-for`
+ * (which is appended by the nearest reverse proxy rather than spoofed by the
+ * client on the left).
+ */
+export function getClientIp(request: Request): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for')?.split(',').pop()?.trim();
+  if (vercelIp) return vercelIp;
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const xri = request.headers.get('x-real-ip')?.trim();
+  if (xri) return xri;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1]!;
+  }
+  return 'unknown';
 }
 
 export function checkRateLimit(
@@ -72,6 +94,13 @@ export function checkRateLimit(
   const entry = buckets.get(key);
 
   if (!entry || entry.resetAt <= now) {
+    if (!entry && buckets.size >= MAX_BUCKETS) {
+      sweepExpired(now);
+      if (buckets.size >= MAX_BUCKETS) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey !== undefined) buckets.delete(oldestKey);
+      }
+    }
     buckets.set(key, { count: 1, resetAt: now + windowMs });
     return { success: true, remaining: limit - 1, reset: now + windowMs, limit };
   }
@@ -173,6 +202,14 @@ export const RATE_LIMITS = {
    *  capping a stampede; excess inbounds simply don't get an auto-reply
    *  (they still land in the inbox for a human). */
   aiAutoReplyAccount: { limit: 30, windowMs: 60_000 },
+  /** Public Click-to-WhatsApp growth-link redirects (/go/[slug]), per IP. */
+  growthLink: { limit: 120, windowMs: 60_000 },
+  /** Public Meta webhook GET verify probes, per IP. */
+  webhookVerify: { limit: 30, windowMs: 60_000 },
+  /** Marketing, Video Studio, and Jarvis write/sync actions, per user. */
+  marketingAction: { limit: 30, windowMs: 60_000 },
+  /** Video uploads and URL imports, per user. */
+  videoUpload: { limit: 15, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

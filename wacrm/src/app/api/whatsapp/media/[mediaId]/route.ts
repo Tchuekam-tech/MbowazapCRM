@@ -3,6 +3,29 @@ import { createClient } from '@/lib/supabase/server'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { META_ONLY_MESSAGE, whatsappProvider } from '@/lib/whatsapp/provider'
+import { isMetaMediaCdnUrl } from '@/lib/safe-url'
+
+const MEDIA_ID_RE = /^\d{1,64}$/
+const MAX_PROXY_MEDIA_BYTES = 25 * 1024 * 1024 // 25 MB cap to avoid OOM
+
+// Strict inline allowlist: never serve active web content (HTML, SVG, XML, JS) inline.
+const SAFE_INLINE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/aac',
+  'audio/amr',
+  'audio/wav',
+  'audio/webm',
+  'video/mp4',
+  'video/3gpp',
+  'video/webm',
+  'application/pdf',
+])
 
 export async function GET(
   request: Request,
@@ -11,9 +34,9 @@ export async function GET(
   try {
     const { mediaId } = await params
 
-    if (!mediaId) {
+    if (!mediaId || !MEDIA_ID_RE.test(mediaId)) {
       return NextResponse.json(
-        { error: 'Media ID is required' },
+        { error: 'Invalid media ID' },
         { status: 400 }
       )
     }
@@ -74,18 +97,46 @@ export async function GET(
     // Get the download URL from Meta
     const mediaInfo = await getMediaUrl({ mediaId, accessToken })
 
-    // Download the binary data
+    if (!isMetaMediaCdnUrl(mediaInfo.url)) {
+      return NextResponse.json(
+        { error: 'Unexpected media CDN host' },
+        { status: 502 }
+      )
+    }
+
+    if (mediaInfo.fileSize !== null && mediaInfo.fileSize > MAX_PROXY_MEDIA_BYTES) {
+      return NextResponse.json(
+        { error: 'Media file exceeds maximum proxy size' },
+        { status: 413 }
+      )
+    }
+
+    // Download the binary data (bounded)
     const { buffer, contentType } = await downloadMedia({
       downloadUrl: mediaInfo.url,
       accessToken,
+      maxBytes: MAX_PROXY_MEDIA_BYTES,
     })
+
+    const rawMime = (contentType || mediaInfo.mimeType || 'application/octet-stream')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    const safeInline = SAFE_INLINE_MIMES.has(rawMime)
+
+    const headers: Record<string, string> = {
+      'Content-Type': safeInline ? rawMime : 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, max-age=86400',
+    }
+    if (!safeInline) {
+      headers['Content-Disposition'] = `attachment; filename="media-${mediaId}"`
+    }
 
     return new Response(new Uint8Array(buffer), {
       status: 200,
-      headers: {
-        'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
-        'Cache-Control': 'private, max-age=86400',
-      },
+      headers,
     })
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)

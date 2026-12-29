@@ -66,6 +66,10 @@ export function encodeCursor(row: { created_at: string; id: string }): string {
 // from the first page, never to run an attacker-shaped query.
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Strict ISO-8601 timestamp grammar so V8's permissive Date.parse() cannot
+// accept strings carrying PostgREST `.or()` operators like commas or parens.
+const ISO_TS_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** Decode a cursor string, or null if missing/malformed/untrusted. */
 export function decodeCursor(value: string | null): Cursor | null {
@@ -76,10 +80,11 @@ export function decodeCursor(value: string | null): Cursor | null {
     if (sep === -1) return null;
     const createdAt = decoded.slice(0, sep);
     const id = decoded.slice(sep + 1);
-    // Reject anything that isn't a plausible server-issued cursor: an
+    // Reject anything that isn't a plausible server-issued cursor: a strict
     // ISO-8601 timestamp and a UUID. This is what keeps the raw
     // interpolation in `keysetFilter` safe.
     if (!UUID_RE.test(id)) return null;
+    if (!ISO_TS_RE.test(createdAt)) return null;
     const ts = Date.parse(createdAt);
     if (Number.isNaN(ts)) return null;
     return { createdAt, id };

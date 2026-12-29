@@ -46,11 +46,14 @@ export async function findExistingContact(
 
   const suffix = normalized.length >= 8 ? normalized.slice(-8) : normalized;
 
+  // Query against the digits-only generated column `phone_normalized` so
+  // contacts saved with punctuation/spaces (e.g. "+1 (415) 555-1212")
+  // still match inbound digits-only WhatsApp senders.
   const { data, error } = await db
     .from("contacts")
     .select("*")
     .eq("account_id", accountId)
-    .like("phone", `%${suffix}`);
+    .like("phone_normalized", `%${suffix}`);
 
   if (error || !data) return null;
 

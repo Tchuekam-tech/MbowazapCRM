@@ -95,6 +95,28 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
       }
     }
 
+    // Also validate any caller-supplied context.conversation_id against this
+    // account (and contact) so POST /api/automations/engine cannot inject
+    // bot messages into another tenant's conversation.
+    if (input.context?.conversation_id) {
+      let convQuery = db
+        .from('conversations')
+        .select('id')
+        .eq('id', input.context.conversation_id)
+        .eq('account_id', input.accountId)
+      if (input.contactId) {
+        convQuery = convQuery.eq('contact_id', input.contactId)
+      }
+      const { data: ownedConv, error: convErr } = await convQuery.maybeSingle()
+      if (convErr || !ownedConv) {
+        console.warn(
+          '[automations] conversation not in account/contact, refusing dispatch',
+          input.context.conversation_id,
+        )
+        return
+      }
+    }
+
     const { data: automations, error } = await db
       .from('automations')
       .select('*')
@@ -154,8 +176,17 @@ export async function resumePendingExecution(pending: {
     return
   }
 
+  // Respect paused/deactivated automations when resuming a queued wait.
+  if (!(automation as Automation).is_active) {
+    await markPending(pending.id, 'done')
+    if (pending.log_id) {
+      await finalizeLog(pending.log_id, 'partial', 'Automation was deactivated while waiting')
+    }
+    return
+  }
+
   try {
-    await executeStepsFrom({
+    const outcome = await executeStepsFrom({
       automation: automation as Automation,
       contactId: pending.contact_id,
       context: pending.context ?? {},
@@ -165,6 +196,14 @@ export async function resumePendingExecution(pending: {
       logId: pending.log_id,
       triggerEvent: 'resumed_wait',
     })
+    // If we resumed inside a condition branch, propagate terminal status onto the log.
+    if (pending.parent_step_id !== null && pending.log_id) {
+      if (outcome.outcome === 'failed') {
+        await finalizeLog(pending.log_id, 'failed', outcome.errorMessage ?? 'Step failed')
+      } else if (outcome.outcome === 'completed') {
+        await finalizeLog(pending.log_id, 'success', null)
+      }
+    }
     await markPending(pending.id, 'done')
   } catch (err) {
     console.error('[automations] resume failed:', err)
@@ -244,7 +283,9 @@ interface ExecuteArgs {
   triggerEvent: string
 }
 
-async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
+async function executeStepsFrom(
+  args: ExecuteArgs,
+): Promise<{ outcome: 'completed' | 'paused' | 'failed'; errorMessage?: string | null }> {
   const db = supabaseAdmin()
 
   const baseQuery = db
@@ -263,13 +304,13 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
 
   if (stepsErr) {
     await finalizeLog(args.logId, 'failed', stepsErr.message)
-    return
+    return { outcome: 'failed', errorMessage: stepsErr.message }
   }
   if (!steps || steps.length === 0) {
     if (args.parentStepId === null && args.logId) {
       await finalizeLog(args.logId, 'success', null)
     }
-    return
+    return { outcome: 'completed' }
   }
 
   const results: AutomationLogStepResult[] = []
@@ -304,7 +345,7 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
       })
       status = 'partial'
       await appendResults(args.logId, results, status, errorMessage)
-      return
+      return { outcome: 'paused' }
     }
 
     try {
@@ -317,15 +358,26 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
           status: 'success',
           detail: `branch=${taken ? 'yes' : 'no'}`,
         })
+        // Flush condition decision before running child branch so log order is accurate.
+        await appendResults(args.logId, results.splice(0), null, null)
         // Recurse into the chosen branch at position 0 (children use their
         // own ordering within the branch scope).
-        await executeStepsFrom({
+        const child = await executeStepsFrom({
           ...args,
           parentStepId: step.id,
           branch: taken ? 'yes' : 'no',
           startPosition: 0,
           logId: args.logId,
         })
+        if (child.outcome === 'paused') {
+          status = 'partial'
+          return { outcome: 'paused' }
+        }
+        if (child.outcome === 'failed') {
+          status = 'failed'
+          errorMessage = child.errorMessage ?? 'Branch step failed'
+          break
+        }
         continue
       }
 
@@ -368,6 +420,12 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
     // Nested branch — just append results; parent scope decides final status.
     await appendResults(args.logId, results, null, errorMessage)
   }
+
+  return status === 'failed'
+    ? { outcome: 'failed', errorMessage }
+    : status === 'partial'
+      ? { outcome: 'paused' }
+      : { outcome: 'completed' }
 }
 
 async function shouldSkipOutboundMessage(
@@ -462,7 +520,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
               if (bNum) return 1
               return a.localeCompare(b)
             })
-            .map((k) => String(cfg.variables![k]))
+            .map((k) => interpolate(String(cfg.variables![k]), args))
         : []
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
@@ -518,11 +576,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // ownership guard, since contact_tags carries no account_id.
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('remove_tag needs contact + tag_id')
-      await db
+      const { error: rmErr } = await db
         .from('contact_tags')
         .delete()
         .eq('contact_id', args.contactId)
         .eq('tag_id', cfg.tag_id)
+      if (rmErr) throw new Error(`remove_tag failed: ${rmErr.message}`)
       return `tag ${cfg.tag_id} removed`
     }
 
@@ -531,22 +590,29 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
       let agentId = cfg.agent_id
       if (cfg.mode === 'round_robin') {
-        // Pick any member of the account. The existing implementation
-        // only ever returned the automation's author; preserving that
-        // shape until a real round-robin algorithm replaces it.
         const { data: profiles } = await db
           .from('profiles')
           .select('user_id')
           .eq('account_id', args.automation.account_id)
           .limit(1)
         agentId = profiles?.[0]?.user_id
+      } else if (agentId) {
+        // Verify the target agent is a member of this account.
+        const { data: member } = await db
+          .from('profiles')
+          .select('user_id')
+          .eq('account_id', args.automation.account_id)
+          .eq('user_id', agentId)
+          .maybeSingle()
+        if (!member) throw new Error('assign_conversation: agent not in account')
       }
       if (!agentId) return 'no agent resolved'
-      await db
+      const { error: assignErr } = await db
         .from('conversations')
         .update({ assigned_agent_id: agentId })
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId)
+      if (assignErr) throw new Error(`assign_conversation failed: ${assignErr.message}`)
       return `assigned to ${agentId}`
     }
 
@@ -578,12 +644,13 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         // Upsert on the table's UNIQUE(contact_id, custom_field_id) so repeated
         // runs overwrite rather than duplicate. Tenancy is enforced above and,
         // for the contact side, by the entry-point ownership guard.
-        await db
+        const { error: upsertErr } = await db
           .from('contact_custom_values')
           .upsert(
             { contact_id: args.contactId, custom_field_id: customFieldId, value },
             { onConflict: 'contact_id,custom_field_id' },
           )
+        if (upsertErr) throw new Error(`update_contact_field failed: ${upsertErr.message}`)
         return `custom field updated`
       }
 
@@ -594,28 +661,41 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // Defense in depth: scope the service-role write to the account so
       // a future caller that skips the entry-point ownership guard still
       // cannot write across tenants.
-      await db
+      const { error: contactUpdErr } = await db
         .from('contacts')
         .update({ [cfg.field]: value, updated_at: new Date().toISOString() })
         .eq('id', args.contactId)
         .eq('account_id', args.automation.account_id)
+      if (contactUpdErr) throw new Error(`update_contact_field failed: ${contactUpdErr.message}`)
       return `${cfg.field} updated`
     }
 
     case 'create_deal': {
       const cfg = step.step_config as CreateDealStepConfig
       if (!cfg.pipeline_id || !cfg.stage_id) throw new Error('create_deal needs pipeline + stage')
-      // Match the account's configured default currency rather than
-      // the static `deals.currency` DB default — keeps automation-
-      // created deals consistent with the one-currency-per-account
-      // rule (issue #218). Fall back to USD if the row is somehow
-      // missing the value (pre-021 forks).
+      // Verify pipeline and stage belong to this account so service-role
+      // writes cannot attach foreign pipeline/stage UUIDs.
+      const { data: ownedPipeline } = await db
+        .from('pipelines')
+        .select('id')
+        .eq('id', cfg.pipeline_id)
+        .eq('account_id', args.automation.account_id)
+        .maybeSingle()
+      if (!ownedPipeline) throw new Error('create_deal: pipeline not in account')
+      const { data: ownedStage } = await db
+        .from('pipeline_stages')
+        .select('id')
+        .eq('id', cfg.stage_id)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .maybeSingle()
+      if (!ownedStage) throw new Error('create_deal: stage not in pipeline')
+
       const { data: acct } = await db
         .from('accounts')
         .select('default_currency')
         .eq('id', args.automation.account_id)
         .maybeSingle()
-      await db.from('deals').insert({
+      const { error: dealErr } = await db.from('deals').insert({
         // Tenancy + audit, same split as automation_logs above.
         account_id: args.automation.account_id,
         user_id: args.automation.user_id,
@@ -627,6 +707,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         currency: acct?.default_currency ?? 'USD',
         status: 'open',
       })
+      if (dealErr) throw new Error(`create_deal failed: ${dealErr.message}`)
       return 'deal created'
     }
 
@@ -640,7 +721,13 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!(await isDeliverableUrl(cfg.url))) {
         throw new Error('send_webhook: destination not allowed')
       }
-      const body = cfg.body_template ? interpolate(cfg.body_template, args) : JSON.stringify(args.context)
+      const rawTemplate = cfg.body_template?.trim()
+      const isJsonTemplate = Boolean(
+        rawTemplate && (rawTemplate.startsWith('{') || rawTemplate.startsWith('[')),
+      )
+      const body = cfg.body_template
+        ? interpolate(cfg.body_template, args, { jsonEscape: isJsonTemplate })
+        : JSON.stringify(args.context)
       const res = await fetch(cfg.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
@@ -657,11 +744,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
 
     case 'close_conversation': {
       if (!args.contactId) throw new Error('close_conversation needs a contact')
-      await db
+      const { error: closeErr } = await db
         .from('conversations')
         .update({ status: 'closed', updated_at: new Date().toISOString() })
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId)
+      if (closeErr) throw new Error(`close_conversation failed: ${closeErr.message}`)
       return 'conversation closed'
     }
 
@@ -683,7 +771,20 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
  */
 async function resolveConversationId(args: ExecuteArgs): Promise<string> {
   const fromCtx = args.context.conversation_id
-  if (fromCtx) return fromCtx
+  if (fromCtx) {
+    // Defense in depth: verify the conversation belongs to this account (and contact).
+    let verify = supabaseAdmin()
+      .from('conversations')
+      .select('id')
+      .eq('id', fromCtx)
+      .eq('account_id', args.automation.account_id)
+    if (args.contactId) {
+      verify = verify.eq('contact_id', args.contactId)
+    }
+    const { data: owned } = await verify.maybeSingle()
+    if (owned?.id) return owned.id as string
+    throw new Error('cannot send: conversation does not belong to this account')
+  }
   if (!args.contactId) throw new Error('cannot resolve conversation: no contact')
   const { data, error } = await supabaseAdmin()
     .from('conversations')
@@ -796,8 +897,29 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'contact_field': {
       if (!args.contactId || !cfg.operand) return false
-      // Scope to the account so the condition can't be turned into a
-      // cross-tenant read oracle via the service-role client.
+      if (cfg.operand.startsWith('custom:')) {
+        const customFieldId = cfg.operand.slice('custom:'.length)
+        if (!customFieldId) return false
+        const { data: field } = await db
+          .from('custom_fields')
+          .select('id')
+          .eq('id', customFieldId)
+          .eq('account_id', args.automation.account_id)
+          .maybeSingle()
+        if (!field) return false
+        const { data: cv } = await db
+          .from('contact_custom_values')
+          .select('value')
+          .eq('contact_id', args.contactId)
+          .eq('custom_field_id', customFieldId)
+          .maybeSingle()
+        const val = (cv as { value?: string | null } | null)?.value
+        return val != null && String(val) === String(cfg.value ?? '')
+      }
+      const ALLOWED_CONTACT_FIELDS = new Set(['name', 'email', 'phone', 'company'])
+      if (!ALLOWED_CONTACT_FIELDS.has(cfg.operand)) return false
+      // Scope to the account + allowlisted column so PostgREST select syntax
+      // cannot be injected via `cfg.operand`.
       const { data } = await db
         .from('contacts')
         .select(cfg.operand)
@@ -836,12 +958,22 @@ function waitMs(cfg: WaitStepConfig): number {
   return Math.max(1_000, cfg.amount * unitMs)
 }
 
-function interpolate(s: string, args: ExecuteArgs): string {
+function interpolate(
+  s: string,
+  args: ExecuteArgs,
+  opts?: { jsonEscape?: boolean },
+): string {
   return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
     const [ns, prop] = String(key).split('.')
-    if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
-    if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
-    return ''
+    let raw = ''
+    if (ns === 'message' && prop === 'text') raw = String(args.context.message_text ?? '')
+    else if (ns === 'vars' && prop) raw = String(args.context.vars?.[prop] ?? '')
+    if (opts?.jsonEscape) {
+      // Strip the surrounding quotes produced by JSON.stringify so the value
+      // slots safely inside an existing JSON string literal.
+      return JSON.stringify(raw).slice(1, -1)
+    }
+    return raw
   })
 }
 

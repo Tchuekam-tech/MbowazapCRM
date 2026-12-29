@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { serverCache } from '@/lib/server/cache';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import { createMbowazapClient, type BotRuntimeMetrics } from '@/lib/mbowazap/client';
@@ -9,11 +9,12 @@ export const dynamic = 'force-dynamic';
 /**
  * Authenticated live server health & speed monitor for both the
  * Next.js CRM server and the TchuekBot Baileys gateway.
+ * Restricted to admin+ to avoid exposing runtime telemetry to read-only viewers.
  * Cached for 5s via singleflight to keep repeated dashboard refreshes instant.
  */
 export async function GET() {
   try {
-    const ctx = await getCurrentAccount();
+    const ctx = await requireRole('admin');
 
     const snapshot = await serverCache.getOrLoad(
       `system:status:${ctx.accountId}`,
@@ -43,7 +44,7 @@ export async function GET() {
           reachable: false,
           latencyMs: null,
           metrics: null,
-          error: env.ok ? null : env.problems.join('; '),
+          error: env.ok ? null : 'Bot gateway is not configured',
         };
 
         if (env.ok) {
@@ -58,7 +59,7 @@ export async function GET() {
               metrics,
               error: null,
             };
-          } catch (err) {
+          } catch {
             // Fallback to /bridge/ping if running against an older bot build
             try {
               await client.ping();
@@ -70,17 +71,13 @@ export async function GET() {
                 error: null,
               };
             } catch (pingErr) {
+              console.warn('[system/status] bot gateway unreachable:', pingErr);
               bot = {
                 configured: true,
                 reachable: false,
                 latencyMs: Math.round(performance.now() - botStart),
                 metrics: null,
-                error:
-                  pingErr instanceof Error
-                    ? pingErr.message
-                    : err instanceof Error
-                      ? err.message
-                      : 'Bot unreachable',
+                error: 'Bot gateway unreachable',
               };
             }
           }
@@ -108,7 +105,7 @@ export async function GET() {
           database: {
             ok: !dbErr,
             latencyMs: dbLatencyMs,
-            error: dbErr?.message ?? null,
+            error: dbErr ? 'Database check failed' : null,
           },
           bot,
         };

@@ -183,6 +183,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
         templateName: input.templateName,
         language: input.language,
         params: input.params,
+        template: templateRow ?? undefined,
         contentText: renderedTemplate,
         origin: 'automation',
         conversationId: input.conversationId,
@@ -242,9 +243,8 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     message_id: waMessageId,
     status: 'sent',
   })
-  if (msgErr) {
-    // Meta already has the message; record the DB error but don't pretend
-    // the send failed. The engine wraps this in a log line.
+  // Ignore 23505 duplicate when MboWazap echo arrived before our insert completed.
+  if (msgErr && (msgErr as { code?: string }).code !== '23505') {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
 
@@ -259,6 +259,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       updated_at: new Date().toISOString(),
     })
     .eq('id', input.conversationId)
+    .eq('account_id', input.accountId)
 
   return { whatsapp_message_id: waMessageId }
 }

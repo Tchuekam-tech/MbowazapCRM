@@ -94,7 +94,8 @@ export async function assertAutomationAllowed(
   const gate = await checkAutomationAllowed(
     db,
     args.conversationId,
-    args.expectedVersion
+    args.expectedVersion,
+    args.accountId
   );
   if (gate.allowed) return;
   logReplyControl('automated_send_blocked', {
@@ -188,13 +189,17 @@ export async function abortInFlightAi(
 export async function checkAutomationAllowed(
   db: SupabaseClient,
   conversationId: string,
-  expectedVersion?: number
+  expectedVersion?: number,
+  accountId?: string
 ): Promise<AutomationCheckResult> {
-  const { data: conv, error } = await db
+  let query = db
     .from('conversations')
     .select('automation_state, automation_version, ai_paused_until, ai_autoreply_disabled, assigned_agent_id')
-    .eq('id', conversationId)
-    .maybeSingle();
+    .eq('id', conversationId);
+  if (accountId) {
+    query = query.eq('account_id', accountId);
+  }
+  const { data: conv, error } = await query.maybeSingle();
 
   if (error) {
     return {
@@ -207,10 +212,10 @@ export async function checkAutomationAllowed(
 
   if (!conv) {
     return {
-      allowed: true,
+      allowed: false,
       reason: 'conversation_not_found',
-      state: 'active',
-      version: 1,
+      state: 'human_handling',
+      version: 0,
     };
   }
 

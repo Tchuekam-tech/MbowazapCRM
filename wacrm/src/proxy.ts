@@ -9,6 +9,8 @@ export async function proxy(request: NextRequest) {
   if (
     pathname.startsWith('/_next/') ||
     pathname === '/api/health' ||
+    pathname === '/api/whatsapp/webhook' ||
+    pathname.startsWith('/api/v1/') ||
     pathname === '/api/mbowazap/events' ||
     pathname.startsWith('/api/mbowazap/media') ||
     pathname.startsWith('/go/') ||
@@ -113,7 +115,7 @@ export async function proxy(request: NextRequest) {
   // API routes that need auth (not webhooks, health check, or HMAC bot ingestion)
   if (
     !user &&
-    ((pathname.startsWith('/api/whatsapp/') && !pathname.includes('/webhook')) ||
+    ((pathname.startsWith('/api/whatsapp/') && pathname !== '/api/whatsapp/webhook') ||
       (pathname.startsWith('/api/mbowazap/') &&
         pathname !== '/api/mbowazap/events' &&
         !pathname.startsWith('/api/mbowazap/media')))
