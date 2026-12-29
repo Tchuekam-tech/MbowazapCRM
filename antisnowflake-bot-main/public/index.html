@@ -677,6 +677,26 @@
     let linkMode = 'pair';
     let qrPollInterval = null;
 
+    let tokenDeclined = false;
+
+    // fetch, adding the dashboard token and asking for it when refused.
+    async function api(path, options = {}) {
+      const call = () => {
+        const token = sessionStorage.getItem('dashboardToken');
+        const headers = { ...(options.headers || {}), ...(token ? { 'x-dashboard-token': token } : {}) };
+        return fetch(path, { ...options, headers });
+      };
+      const res = await call();
+      if (res.status !== 401 || tokenDeclined) return res;
+      const entered = window.prompt('Dashboard token (DASHBOARD_TOKEN on the server):');
+      if (!entered) {
+        tokenDeclined = true;
+        return res;
+      }
+      sessionStorage.setItem('dashboardToken', entered.trim());
+      return call();
+    }
+
     function escapeHtml(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -722,7 +742,7 @@
       feedback.innerHTML = '';
 
       try {
-        const res = await fetch('/api/status?number=' + encodeURIComponent(currentNumber));
+        const res = await api('/api/status?number=' + encodeURIComponent(currentNumber));
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.error || ('HTTP ' + res.status));
@@ -786,7 +806,7 @@
       display.innerHTML = '';
 
       try {
-        const res = await fetch('/pair?number=' + currentNumber);
+        const res = await api('/pair?number=' + currentNumber);
         if (!res.ok) {
           const errorData = await res.json().catch(() => ({}));
           throw new Error(errorData.error || 'Server Error: ' + res.status);
@@ -814,7 +834,7 @@
       if (showSpinner) spinner.style.display = 'block';
 
       try {
-        const res = await fetch('/qr');
+        const res = await api('/qr');
         if (!res.ok) {
           const errorData = await res.json().catch(() => ({}));
           throw new Error(errorData.error || 'Server Error: ' + res.status);
@@ -846,7 +866,7 @@
 
     async function loadDashboardConfig() {
       try {
-        const res = await fetch('/api/config?number=' + currentNumber);
+        const res = await api('/api/config?number=' + currentNumber);
         const data = await res.json();
         document.getElementById('configPrompt').value = data.systemPrompt || '';
         document.getElementById('configKnowledge').value = data.knowledgeBase || '';
@@ -869,7 +889,7 @@
       };
 
       try {
-        const res = await fetch('/api/config', {
+        const res = await api('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -904,7 +924,7 @@
       feedback.innerHTML = '';
 
       try {
-        const res = await fetch('/api/disconnect?number=' + currentNumber, { method: 'POST' });
+        const res = await api('/api/disconnect?number=' + currentNumber, { method: 'POST' });
         const data = await res.json();
         if (data.success) {
           currentNumber = '';
@@ -924,7 +944,7 @@
       qrPollInterval = setInterval(async () => {
         if (!currentNumber) return;
         try {
-          const res = await fetch('/api/status?number=' + encodeURIComponent(currentNumber));
+          const res = await api('/api/status?number=' + encodeURIComponent(currentNumber));
           const data = await res.json();
           if (data.status === 'connected') {
             stopQRPolling();
@@ -940,7 +960,7 @@
       qrPollInterval = setInterval(async () => {
         if (currentNumber) {
           try {
-            const statusRes = await fetch('/api/status?number=' + encodeURIComponent(currentNumber));
+            const statusRes = await api('/api/status?number=' + encodeURIComponent(currentNumber));
             const statusData = await statusRes.json();
             if (statusData.status === 'connected') {
               stopQRPolling();

@@ -94,7 +94,7 @@ async function runCampaign(sock, chatId, ownerJid, limit, campaignMessage) {
         if (jid === botNum) return false;
         
         // Exclude owner number
-        const ownerNum = (settings.ownerNumber || '237653683174').replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+        const ownerNum = String(settings.ownerNumber || '').replace(/[^0-9]/g, '') + '@s.whatsapp.net';
         if (jid === ownerNum) return false;
         
         return true;
@@ -232,11 +232,11 @@ async function handleCampaignCommand(sock, chatId, message) {
 
     const senderId = message.key.participant || message.key.remoteJid;
     
-    const ownerNum = settings.ownerNumber || '237653683174';
+    const ownerNum = String(settings.ownerNumber || '');
     const cleanedOwner = ownerNum.replace(/[^0-9]/g, '');
     const cleanedSender = senderId.split('@')[0].replace(/[^0-9]/g, '');
 
-    const isOwner = cleanedSender === cleanedOwner || message.key.fromMe;
+    const isOwner = (Boolean(cleanedOwner) && cleanedSender === cleanedOwner) || message.key.fromMe;
 
     if (!isOwner) {
         return sock.sendMessage(chatId, { text: '❌ Access Denied: Only the bot owner can execute broadcast campaigns.' }, { quoted: message });

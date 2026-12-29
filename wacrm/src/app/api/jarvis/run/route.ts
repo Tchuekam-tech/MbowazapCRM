@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
-import { runJarvisCycle } from '@/lib/jarvis/autonomous-engine';
+import {
+  JarvisRunInProgressError,
+  runJarvisCycle,
+} from '@/lib/jarvis/autonomous-engine';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,6 +23,9 @@ export async function POST() {
 
     return NextResponse.json({ success: true, run, actions });
   } catch (err) {
+    if (err instanceof JarvisRunInProgressError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     return toErrorResponse(err);
   }
 }

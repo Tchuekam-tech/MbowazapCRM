@@ -52,6 +52,20 @@ export function isValidStatusTransition(
   return ii > ci;
 }
 
+/**
+ * The `messages.status` values an incoming status may overwrite — the
+ * same forward-only rule, as a list to filter an UPDATE by. Meta does
+ * not deliver statuses in order, so without it a late `delivered`
+ * turned a read message back to unread ticks.
+ */
+export function replaceableMessageStatuses(incoming: string): string[] {
+  // `sending` isn't on the recipient ladder but precedes `sent` here.
+  if (incoming === 'failed') return ['sending', 'sent'];
+  return ['sending', 'sent', 'delivered', 'read'].filter((current) =>
+    isValidStatusTransition(current, incoming)
+  );
+}
+
 export interface InboundStatusError {
   code: number;
   title: string;
@@ -103,13 +117,17 @@ export async function handleStatusUpdate(
     messageUpdate.error_title = failure.title;
     messageUpdate.error_details = failure.details;
   }
-  const { error: msgErr } = await db
-    .from('messages')
-    .update(messageUpdate)
-    .eq('message_id', status.id);
+  const replaceable = replaceableMessageStatuses(status.status);
+  if (replaceable.length > 0) {
+    const { error: msgErr } = await db
+      .from('messages')
+      .update(messageUpdate)
+      .eq('message_id', status.id)
+      .in('status', replaceable);
 
-  if (msgErr) {
-    console.error('Error updating message status:', msgErr);
+    if (msgErr) {
+      console.error('Error updating message status:', msgErr);
+    }
   }
 
   // Webhook fan-out for this status change happens at the END of this

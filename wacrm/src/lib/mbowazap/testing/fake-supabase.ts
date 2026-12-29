@@ -30,6 +30,8 @@ export interface FakeDbOptions {
   /** Enforced on delete, so a cascade that would lose rows is visible in tests. */
   foreignKeys?: ForeignKey[];
   rpc?: Record<string, RpcHandler>;
+  /** GENERATED ALWAYS columns, recomputed on every write. */
+  generated?: Record<string, (row: Row) => Row>;
   /** The database's NOW(), in ms. */
   now?: () => number;
 }
@@ -57,12 +59,12 @@ export class FakeDb {
 
   seed(table: string, rows: Row[]): void {
     for (const row of rows) {
-      const next: Row = { id: randomUUID(), ...row };
-      if (table === 'contacts' && typeof next.phone === 'string') {
-        next.phone_normalized = next.phone.replace(/[^0-9]/g, '');
-      }
-      this.rows(table).push(next);
+      this.rows(table).push(this.generate(table, { id: randomUUID(), ...row }));
     }
+  }
+
+  generate(table: string, row: Row): Row {
+    return Object.assign(row, this.options.generated?.[table]?.(row));
   }
 
   takeFailure(table: string, op: string): DbError | null {
@@ -296,10 +298,11 @@ class FakeQuery implements PromiseLike<Result> {
       case 'insert': {
         const created: Row[] = [];
         for (const value of this.payload) {
-          const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
-          if (this.table === 'contacts' && typeof row.phone === 'string') {
-            row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
-          }
+          const row = this.db.generate(this.table, {
+            id: randomUUID(),
+            created_at: new Date().toISOString(),
+            ...value,
+          });
           const clash = this.db.violation(this.table, row);
           if (clash) return { data: null, error: clash };
           rows.push(row);
@@ -315,16 +318,14 @@ class FakeQuery implements PromiseLike<Result> {
           const existing = rows.find((r) => conflict.every((c) => r[c] === value[c]));
           if (existing) {
             if (this.upsertOpts.ignoreDuplicates) continue;
-            Object.assign(existing, value);
-            if (this.table === 'contacts' && typeof existing.phone === 'string') {
-              existing.phone_normalized = existing.phone.replace(/[^0-9]/g, '');
-            }
+            this.db.generate(this.table, Object.assign(existing, value));
             affected.push(existing);
           } else {
-            const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...value };
-            if (this.table === 'contacts' && typeof row.phone === 'string') {
-              row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
-            }
+            const row = this.db.generate(this.table, {
+              id: randomUUID(),
+              created_at: new Date().toISOString(),
+              ...value,
+            });
             const clash = this.db.violation(this.table, row);
             if (clash) return { data: null, error: clash };
             rows.push(row);
@@ -337,14 +338,12 @@ class FakeQuery implements PromiseLike<Result> {
       case 'update': {
         const targets = this.matching();
         for (const row of targets) {
-          const clash = this.db.violation(this.table, { ...row, ...this.patch }, row);
+          const next = this.db.generate(this.table, { ...row, ...this.patch });
+          const clash = this.db.violation(this.table, next, row);
           if (clash) return { data: null, error: clash };
         }
         for (const row of targets) {
-          Object.assign(row, this.patch);
-          if (this.table === 'contacts' && typeof row.phone === 'string') {
-            row.phone_normalized = row.phone.replace(/[^0-9]/g, '');
-          }
+          this.db.generate(this.table, Object.assign(row, this.patch));
         }
         return this.returning ? this.shape(targets) : { data: null, error: null };
       }
@@ -364,9 +363,15 @@ class FakeQuery implements PromiseLike<Result> {
 export function wacrmFakeDb(now: () => number = Date.now): FakeDb {
   return new FakeDb({
     now,
+    // Migration 022.
+    generated: {
+      contacts: (row) => ({
+        phone_normalized: String(row.phone ?? '').replace(/\D/g, ''),
+      }),
+    },
     unique: {
       whatsapp_config: [['account_id'], ['mbowazap_session']],
-      contacts: [['account_id', 'wa_lid'], ['account_id', 'phone']],
+      contacts: [['account_id', 'wa_lid'], ['account_id', 'phone_normalized']],
       conversations: [['account_id', 'contact_id']],
       messages: [['conversation_id', 'message_id']],
       contact_tags: [['contact_id', 'tag_id']],

@@ -25,6 +25,7 @@ import { engineSendText, engineSendTemplate, engineSendInteractive } from './met
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isAutomationBlockedError } from '@/lib/ai/reply-control'
+import { isOptOutTagName } from '@/lib/contacts/opt-out'
 
 // ------------------------------------------------------------
 // Public API
@@ -45,7 +46,24 @@ export interface AutomationContext {
   interactive_reply_id?: string
   /** Whether outbound messages should be suppressed (e.g. Davila is active). */
   suppressReplies?: boolean
+  /** Engine bookkeeping, stored with a parked run — see Continuation. */
+  resume_after?: Continuation[]
 }
+
+/**
+ * Where a run carries on once the current scope finishes: the steps after
+ * a condition whose branch had to wait.
+ */
+interface Continuation {
+  parent_step_id: string | null
+  branch: 'yes' | 'no' | null
+  position: number
+}
+
+type Outcome =
+  | { status: 'done' }
+  | { status: 'waiting' }
+  | { status: 'failed'; error: string }
 
 export interface DispatchInput {
   /** Account-level tenancy key. Drives the lookup of which active
@@ -176,34 +194,36 @@ export async function resumePendingExecution(pending: {
     return
   }
 
-  // Respect paused/deactivated automations when resuming a queued wait.
-  if (!(automation as Automation).is_active) {
-    await markPending(pending.id, 'done')
-    if (pending.log_id) {
-      await finalizeLog(pending.log_id, 'partial', 'Automation was deactivated while waiting')
-    }
+  // Turning an automation off has to stop what is already queued too.
+  // A wait inside a branch whose condition has since been deleted has
+  // nothing to return to — and with parent_step_id nulled by the foreign
+  // key, running it would execute the top-level steps instead.
+  const abandoned = !(automation as Automation).is_active
+    ? 'Stopped: the automation was turned off during this wait'
+    : pending.branch !== null && pending.parent_step_id === null
+      ? 'Stopped: the step this wait belonged to was removed'
+      : null
+  if (abandoned) {
+    await finalizeLog(pending.log_id, 'partial', abandoned)
+    await markPending(pending.id, 'failed')
     return
   }
 
+  const { resume_after: then = [], ...context } = pending.context ?? {}
+
   try {
-    const outcome = await executeStepsFrom({
+    await runPass({
       automation: automation as Automation,
       contactId: pending.contact_id,
-      context: pending.context ?? {},
+      context,
       parentStepId: pending.parent_step_id,
       branch: pending.branch,
       startPosition: pending.next_step_position,
       logId: pending.log_id,
       triggerEvent: 'resumed_wait',
+      then,
+      results: [],
     })
-    // If we resumed inside a condition branch, propagate terminal status onto the log.
-    if (pending.parent_step_id !== null && pending.log_id) {
-      if (outcome.outcome === 'failed') {
-        await finalizeLog(pending.log_id, 'failed', outcome.errorMessage ?? 'Step failed')
-      } else if (outcome.outcome === 'completed') {
-        await finalizeLog(pending.log_id, 'success', null)
-      }
-    }
     await markPending(pending.id, 'done')
   } catch (err) {
     console.error('[automations] resume failed:', err)
@@ -249,15 +269,22 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
     return
   }
 
-  await executeStepsFrom({
+  // Never take bookkeeping from the caller: the manual trigger endpoint
+  // passes its request body straight through as context.
+  const context = { ...(input.context ?? {}) }
+  delete context.resume_after
+
+  await runPass({
     automation,
     contactId: input.contactId ?? null,
-    context: input.context ?? {},
+    context,
     parentStepId: null,
     branch: null,
     startPosition: 0,
     logId: log.id,
     triggerEvent: input.triggerType,
+    then: [],
+    results: [],
   })
 
   // Atomic counter update via the SQL function from migration 007.
@@ -281,11 +308,41 @@ interface ExecuteArgs {
   startPosition: number
   logId: string | null
   triggerEvent: string
+  /** Scopes still to run after this one, innermost first. */
+  then: Continuation[]
+  /** Step results of this pass, written to the log once at the end. */
+  results: AutomationLogStepResult[]
 }
 
-async function executeStepsFrom(
-  args: ExecuteArgs,
-): Promise<{ outcome: 'completed' | 'paused' | 'failed'; errorMessage?: string | null }> {
+/** Run a scope, then whatever was waiting on it, and record the pass. */
+async function runPass(args: ExecuteArgs): Promise<void> {
+  let outcome = await executeStepsFrom(args)
+  let rest = args.then
+  while (outcome.status === 'done' && rest.length > 0) {
+    const [next, ...after] = rest
+    rest = after
+    outcome = await executeStepsFrom({
+      ...args,
+      parentStepId: next.parent_step_id,
+      branch: next.branch,
+      startPosition: next.position,
+      then: after,
+    })
+  }
+
+  await appendResults(
+    args.logId,
+    args.results,
+    outcome.status === 'done'
+      ? 'success'
+      : outcome.status === 'waiting'
+        ? 'partial'
+        : 'failed',
+    outcome.status === 'failed' ? outcome.error : null,
+  )
+}
+
+async function executeStepsFrom(args: ExecuteArgs): Promise<Outcome> {
   const db = supabaseAdmin()
 
   const baseQuery = db
@@ -302,28 +359,17 @@ async function executeStepsFrom(
 
   const { data: steps, error: stepsErr } = await scoped
 
-  if (stepsErr) {
-    await finalizeLog(args.logId, 'failed', stepsErr.message)
-    return { outcome: 'failed', errorMessage: stepsErr.message }
-  }
-  if (!steps || steps.length === 0) {
-    if (args.parentStepId === null && args.logId) {
-      await finalizeLog(args.logId, 'success', null)
-    }
-    return { outcome: 'completed' }
-  }
+  if (stepsErr) return { status: 'failed', error: stepsErr.message }
 
-  const results: AutomationLogStepResult[] = []
-  let status: 'success' | 'partial' | 'failed' = 'success'
-  let errorMessage: string | null = null
+  const { results } = args
 
-  for (const step of steps as AutomationStep[]) {
+  for (const step of (steps ?? []) as AutomationStep[]) {
     // `wait` is the suspension point: enqueue and stop processing this
     // scope. The cron endpoint will pick it up later.
     if (step.step_type === 'wait') {
       const cfg = step.step_config as WaitStepConfig
       const ms = waitMs(cfg)
-      await db.from('automation_pending_executions').insert({
+      const { error: waitErr } = await db.from('automation_pending_executions').insert({
         automation_id: args.automation.id,
         // Tenancy: account_id required NOT NULL post-017.
         account_id: args.automation.account_id,
@@ -333,19 +379,24 @@ async function executeStepsFrom(
         parent_step_id: args.parentStepId,
         branch: args.branch,
         next_step_position: step.position + 1,
-        context: args.context,
+        context: args.then.length
+          ? { ...args.context, resume_after: args.then }
+          : args.context,
         run_at: new Date(Date.now() + ms).toISOString(),
         status: 'pending',
       })
+      if (waitErr) {
+        const error = `could not schedule the wait: ${waitErr.message}`
+        results.push({ step_id: step.id, step_type: step.step_type, status: 'failed', detail: error })
+        return { status: 'failed', error }
+      }
       results.push({
         step_id: step.id,
         step_type: step.step_type,
         status: 'success',
         detail: `waiting ${cfg.amount} ${cfg.unit}`,
       })
-      status = 'partial'
-      await appendResults(args.logId, results, status, errorMessage)
-      return { outcome: 'paused' }
+      return { status: 'waiting' }
     }
 
     try {
@@ -358,26 +409,24 @@ async function executeStepsFrom(
           status: 'success',
           detail: `branch=${taken ? 'yes' : 'no'}`,
         })
-        // Flush condition decision before running child branch so log order is accurate.
-        await appendResults(args.logId, results.splice(0), null, null)
         // Recurse into the chosen branch at position 0 (children use their
-        // own ordering within the branch scope).
-        const child = await executeStepsFrom({
+        // own ordering within the branch scope). If the branch waits or
+        // fails, the steps after this condition must not run now.
+        const outcome = await executeStepsFrom({
           ...args,
           parentStepId: step.id,
           branch: taken ? 'yes' : 'no',
           startPosition: 0,
-          logId: args.logId,
+          then: [
+            {
+              parent_step_id: args.parentStepId,
+              branch: args.branch,
+              position: step.position + 1,
+            },
+            ...args.then,
+          ],
         })
-        if (child.outcome === 'paused') {
-          status = 'partial'
-          return { outcome: 'paused' }
-        }
-        if (child.outcome === 'failed') {
-          status = 'failed'
-          errorMessage = child.errorMessage ?? 'Branch step failed'
-          break
-        }
+        if (outcome.status !== 'done') return outcome
         continue
       }
 
@@ -408,24 +457,11 @@ async function executeStepsFrom(
         status: 'failed',
         detail: msg,
       })
-      status = 'failed'
-      errorMessage = msg
-      break
+      return { status: 'failed', error: msg }
     }
   }
 
-  if (args.parentStepId === null) {
-    await appendResults(args.logId, results, status, errorMessage)
-  } else {
-    // Nested branch — just append results; parent scope decides final status.
-    await appendResults(args.logId, results, null, errorMessage)
-  }
-
-  return status === 'failed'
-    ? { outcome: 'failed', errorMessage }
-    : status === 'partial'
-      ? { outcome: 'paused' }
-      : { outcome: 'completed' }
+  return { status: 'done' }
 }
 
 async function shouldSkipOutboundMessage(
@@ -436,14 +472,17 @@ async function shouldSkipOutboundMessage(
     return 'skipped: replies suppressed by conversational brain'
   }
   if (args.contactId) {
-    const { data: optOutTag } = await db
+    const { data: tagRows, error } = await db
       .from('contact_tags')
       .select('tag_id, tags!inner(name)')
       .eq('contact_id', args.contactId)
-      .eq('tags.name', 'Opted out')
-      .limit(1)
-      .maybeSingle()
-    if (optOutTag) {
+    // Not knowing is not permission to message them.
+    if (error) throw new Error(`opt-out check failed: ${error.message}`)
+    const optedOut = (tagRows ?? []).some((row) => {
+      const tag = (row as { tags?: { name?: string } | { name?: string }[] }).tags
+      return isOptOutTagName((Array.isArray(tag) ? tag[0] : tag)?.name)
+    })
+    if (optedOut) {
       return 'skipped: contact has opted out'
     }
   }
@@ -576,12 +615,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // ownership guard, since contact_tags carries no account_id.
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('remove_tag needs contact + tag_id')
-      const { error: rmErr } = await db
+      const { error } = await db
         .from('contact_tags')
         .delete()
         .eq('contact_id', args.contactId)
         .eq('tag_id', cfg.tag_id)
-      if (rmErr) throw new Error(`remove_tag failed: ${rmErr.message}`)
+      if (error) throw new Error(`could not remove tag: ${error.message}`)
       return `tag ${cfg.tag_id} removed`
     }
 
@@ -607,12 +646,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         if (!member) throw new Error('assign_conversation: agent not in account')
       }
       if (!agentId) return 'no agent resolved'
-      const { error: assignErr } = await db
+      const { error } = await db
         .from('conversations')
         .update({ assigned_agent_id: agentId })
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId)
-      if (assignErr) throw new Error(`assign_conversation failed: ${assignErr.message}`)
+      if (error) throw new Error(`could not assign conversation: ${error.message}`)
       return `assigned to ${agentId}`
     }
 
@@ -644,13 +683,13 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         // Upsert on the table's UNIQUE(contact_id, custom_field_id) so repeated
         // runs overwrite rather than duplicate. Tenancy is enforced above and,
         // for the contact side, by the entry-point ownership guard.
-        const { error: upsertErr } = await db
+        const { error } = await db
           .from('contact_custom_values')
           .upsert(
             { contact_id: args.contactId, custom_field_id: customFieldId, value },
             { onConflict: 'contact_id,custom_field_id' },
           )
-        if (upsertErr) throw new Error(`update_contact_field failed: ${upsertErr.message}`)
+        if (error) throw new Error(`could not update the field: ${error.message}`)
         return `custom field updated`
       }
 
@@ -661,12 +700,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // Defense in depth: scope the service-role write to the account so
       // a future caller that skips the entry-point ownership guard still
       // cannot write across tenants.
-      const { error: contactUpdErr } = await db
+      const { error } = await db
         .from('contacts')
         .update({ [cfg.field]: value, updated_at: new Date().toISOString() })
         .eq('id', args.contactId)
         .eq('account_id', args.automation.account_id)
-      if (contactUpdErr) throw new Error(`update_contact_field failed: ${contactUpdErr.message}`)
+      if (error) throw new Error(`could not update the field: ${error.message}`)
       return `${cfg.field} updated`
     }
 
@@ -695,7 +734,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         .select('default_currency')
         .eq('id', args.automation.account_id)
         .maybeSingle()
-      const { error: dealErr } = await db.from('deals').insert({
+      const { error } = await db.from('deals').insert({
         // Tenancy + audit, same split as automation_logs above.
         account_id: args.automation.account_id,
         user_id: args.automation.user_id,
@@ -707,7 +746,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         currency: acct?.default_currency ?? 'USD',
         status: 'open',
       })
-      if (dealErr) throw new Error(`create_deal failed: ${dealErr.message}`)
+      if (error) throw new Error(`could not create the deal: ${error.message}`)
       return 'deal created'
     }
 
@@ -721,16 +760,29 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!(await isDeliverableUrl(cfg.url))) {
         throw new Error('send_webhook: destination not allowed')
       }
-      const rawTemplate = cfg.body_template?.trim()
-      const isJsonTemplate = Boolean(
-        rawTemplate && (rawTemplate.startsWith('{') || rawTemplate.startsWith('[')),
-      )
+      const contentType = Object.entries(cfg.headers ?? {}).find(
+        ([name]) => name.toLowerCase() === 'content-type',
+      )?.[1]
+      // Placeholders carry customer-typed text. In a JSON body it has to
+      // be escaped, or a quote in a message breaks the payload — or adds
+      // fields of the sender's choosing. Without a Content-Type of its own
+      // the template says which it is: JSON, or plain text left as typed.
+      const isJson = contentType
+        ? /json/i.test(contentType)
+        : /^\s*[{["]/.test(cfg.body_template ?? '')
       const body = cfg.body_template
-        ? interpolate(cfg.body_template, args, { jsonEscape: isJsonTemplate })
+        ? interpolate(
+            cfg.body_template,
+            args,
+            isJson ? (v) => JSON.stringify(v).slice(1, -1) : undefined,
+          )
         : JSON.stringify(args.context)
       const res = await fetch(cfg.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
+        headers: {
+          ...(contentType ? {} : { 'content-type': 'application/json' }),
+          ...(cfg.headers ?? {}),
+        },
         body,
         // Do NOT follow redirects — a public URL could 3xx-bounce to an
         // internal address, defeating the guard above. Bound the request
@@ -744,12 +796,12 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
 
     case 'close_conversation': {
       if (!args.contactId) throw new Error('close_conversation needs a contact')
-      const { error: closeErr } = await db
+      const { error } = await db
         .from('conversations')
         .update({ status: 'closed', updated_at: new Date().toISOString() })
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId)
-      if (closeErr) throw new Error(`close_conversation failed: ${closeErr.message}`)
+      if (error) throw new Error(`could not close the conversation: ${error.message}`)
       return 'conversation closed'
     }
 
@@ -961,26 +1013,20 @@ function waitMs(cfg: WaitStepConfig): number {
 function interpolate(
   s: string,
   args: ExecuteArgs,
-  opts?: { jsonEscape?: boolean },
+  escape: (value: string) => string = (value) => value,
 ): string {
   return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
     const [ns, prop] = String(key).split('.')
-    let raw = ''
-    if (ns === 'message' && prop === 'text') raw = String(args.context.message_text ?? '')
-    else if (ns === 'vars' && prop) raw = String(args.context.vars?.[prop] ?? '')
-    if (opts?.jsonEscape) {
-      // Strip the surrounding quotes produced by JSON.stringify so the value
-      // slots safely inside an existing JSON string literal.
-      return JSON.stringify(raw).slice(1, -1)
-    }
-    return raw
+    if (ns === 'message' && prop === 'text') return escape(String(args.context.message_text ?? ''))
+    if (ns === 'vars' && prop) return escape(String(args.context.vars?.[prop] ?? ''))
+    return ''
   })
 }
 
 async function appendResults(
   logId: string | null,
   newItems: AutomationLogStepResult[],
-  status: 'success' | 'partial' | 'failed' | null,
+  status: 'success' | 'partial' | 'failed',
   errorMessage: string | null,
 ) {
   if (!logId) return
@@ -994,11 +1040,7 @@ async function appendResults(
     ...((existing?.steps_executed as AutomationLogStepResult[] | undefined) ?? []),
     ...newItems,
   ]
-  const update: Record<string, unknown> = { steps_executed: merged }
-  // Only overwrite status on the outermost scope — nested branches pass null.
-  if (status !== null) {
-    update.status = status
-  }
+  const update: Record<string, unknown> = { steps_executed: merged, status }
   if (errorMessage) update.error_message = errorMessage
   await db.from('automation_logs').update(update).eq('id', logId)
 }

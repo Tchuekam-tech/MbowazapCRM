@@ -33,8 +33,16 @@ export interface ExistingContact {
 /**
  * Find an existing contact in `accountId` whose phone matches `phone`,
  * or null. Pre-filters in SQL by the last-8-digit suffix (so we don't
- * pull every contact), then applies the strict `phonesMatch` in JS on
- * the small candidate set — the exact approach the webhook has used.
+ * pull every contact), then matches in JS on the small candidate set.
+ *
+ * The filter MUST run on `phone_normalized` (migration 022), not on
+ * `phone`: the form and CSV import keep the number as typed
+ * ("+237 6 70 00 00 00"), so a digits-only suffix never matches the raw
+ * column. The webhook then tried to insert a second contact, hit the
+ * unique index on `phone_normalized`, and dropped the inbound message.
+ *
+ * An exact digits match wins over the looser trunk-prefix match, which
+ * would otherwise be free to pick another number sharing the same tail.
  */
 export async function findExistingContact(
   db: SupabaseClient,
@@ -57,8 +65,11 @@ export async function findExistingContact(
 
   if (error || !data) return null;
 
+  const candidates = data as ExistingContact[];
   return (
-    (data as ExistingContact[]).find((c) => phonesMatch(c.phone, phone)) ?? null
+    candidates.find((c) => normalizePhone(c.phone) === normalized) ??
+    candidates.find((c) => phonesMatch(c.phone, phone)) ??
+    null
   );
 }
 

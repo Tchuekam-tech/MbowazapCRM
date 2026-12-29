@@ -252,7 +252,8 @@ curl -X POST https://your-crm.example.com/api/v1/broadcasts \
 Recipients are capped at **1000 per request** — split larger sends.
 Invalid phone numbers — including any without a leading `+` and country
 code — are dropped and counted as `rejected`; if none are valid the
-request fails with `400 bad_request`. Response (202):
+request fails with `400 bad_request`. Contacts tagged as opted out are
+never messaged and are counted as `opted_out`. Response (202):
 
 ```json
 {
@@ -261,7 +262,8 @@ request fails with `400 bad_request`. Response (202):
     "status": "sending",
     "total_recipients": 2,
     "accepted": 2,
-    "rejected": 0
+    "rejected": 0,
+    "opted_out": 0
   }
 }
 ```

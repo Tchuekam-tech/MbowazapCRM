@@ -9,6 +9,7 @@ import {
   type WaContactPayload,
 } from '@/lib/whatsapp/wa-identity'
 import { reopenClosedConversation } from '@/lib/conversations/reopen'
+import { hasServiceRoleKey } from '@/lib/flows/admin-client'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
@@ -31,12 +32,13 @@ import {
 // plan's ceiling). Tune as needed.
 export const maxDuration = 60
 
-function getAdminKey(): string {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (serviceKey && !serviceKey.startsWith('REPLACE_WITH_')) {
-    return serviceKey
-  }
-  return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+// There is deliberately no anon-key fallback: under RLS the anon key
+// reads no rows, so every inbound message was silently dropped after a
+// 200. Without the service key we refuse the request instead, and Meta
+// keeps retrying until the deployment is fixed.
+function serviceUnavailable() {
+  console.error('[webhook] SUPABASE_SERVICE_ROLE_KEY is not configured')
+  return NextResponse.json({ error: 'service_unavailable' }, { status: 503 })
 }
 
 // Lazy-initialized to avoid build-time crash when env vars are missing
@@ -46,7 +48,7 @@ function supabaseAdmin() {
   if (!_adminClient) {
     _adminClient = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      getAdminKey()
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
   }
   return _adminClient
@@ -159,6 +161,8 @@ export async function GET(request: Request) {
       )
     }
 
+    if (!hasServiceRoleKey()) return serviceUnavailable()
+
     // Fetch all whatsapp configs to check verify tokens
     const { data: configs, error: configError } = await supabaseAdmin()
       .from('whatsapp_config')
@@ -241,6 +245,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
   }
 
+  if (!hasServiceRoleKey()) return serviceUnavailable()
+
   let body: { entry?: WhatsAppWebhookEntry[] }
   try {
     body = JSON.parse(rawBody)
@@ -276,104 +282,142 @@ export async function POST(request: Request) {
 async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
   if (!body.entry) return
 
+  // Meta batches events, and we have already answered 200, so nothing
+  // here is retried. One event that throws (an undecryptable token, a
+  // provider or database hiccup) must not take the rest of the batch
+  // with it — each is isolated and logged.
   for (const entry of body.entry) {
     for (const change of entry.changes) {
-      // Template-lifecycle events (status / quality / components
-      // updates from Meta) come in on a different change.field and
-      // have a different value shape — route them through the
-      // dedicated handler. Skip the messaging branches below so we
-      // don't try to read message-shaped fields off a template event.
-      // `entry.id` is the WABA id for template events — the handler
-      // needs it to resolve the owning account when the template has
-      // no local row yet (#534).
-      if (isTemplateWebhookField(change.field)) {
-        await handleTemplateWebhookChange(
-          {
-            field: change.field,
-            value: change.value as unknown,
-            wabaId: entry.id,
-          },
-          supabaseAdmin(),
-        )
-        continue
-      }
-
-      const value = change.value
-
-      // Handle status updates
-      if (value.statuses) {
-        for (const status of value.statuses) {
-          await handleStatusUpdate(supabaseAdmin(), status)
-        }
-      }
-
-      // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
-
-      const phoneNumberId = value.metadata.phone_number_id
-
-      // Find user's config by phone_number_id. `.single()` returns
-      // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
-      // operators see the real cause in logs. ≥2 rows shouldn't happen
-      // post-migration 013 (UNIQUE constraint), but a row created
-      // before the constraint, or a race, would still surface here.
-      const { data: configRows, error: configError } = await supabaseAdmin()
-        .from('whatsapp_config')
-        .select('*')
-        .eq('phone_number_id', phoneNumberId)
-
-      if (configError) {
-        console.error(
-          'Error fetching whatsapp_config for phone_number_id:',
-          phoneNumberId,
-          configError
-        )
-        continue
-      }
-
-      if (!configRows || configRows.length === 0) {
-        console.error('No config found for phone_number_id:', phoneNumberId)
-        continue
-      }
-
-      if (configRows.length > 1) {
-        console.error(
-          `Multiple configs (${configRows.length}) found for phone_number_id:`,
-          phoneNumberId,
-          '— inbound message dropped. Resolve duplicates so each number maps to a single account.',
-          'Account owners:',
-          configRows.map((r: { account_id: string; user_id: string }) => `${r.account_id} (admin ${r.user_id})`)
-        )
-        continue
-      }
-
-      const config = configRows[0]
-
-      const decryptedAccessToken = decrypt(config.access_token)
-
-      for (let i = 0; i < value.messages.length; i++) {
-        const message = value.messages[i]
-        const contact = value.contacts[i] || value.contacts[0]
-
-        await processMessage(
-          message,
-          contact,
-          // Tenancy — drives every contact / conversation lookup
-          // and the engines' active-row dispatch.
-          config.account_id,
-          // Audit / sender-of-record — used as the user_id on row
-          // inserts that need it for NOT NULL FK compliance. Always
-          // the admin who saved the WhatsApp config.
-          config.user_id,
-          decryptedAccessToken,
-          // Default ON: the column is NOT NULL DEFAULT TRUE, but a row
-          // read before migration 039 lands would have it undefined,
-          // and losing attachments is the failure mode worth avoiding.
-          config.mirror_inbound_media !== false
-        )
+      try {
+        await processChange(entry.id, change)
+      } catch (error) {
+        console.error('[webhook] failed to process change:', change.field, error)
       }
     }
   }
+}
+
+async function processChange(
+  wabaId: string,
+  change: WhatsAppWebhookEntry['changes'][number]
+) {
+  // Template-lifecycle events (status / quality / components
+  // updates from Meta) come in on a different change.field and
+  // have a different value shape — route them through the
+  // dedicated handler. Skip the messaging branches below so we
+  // don't try to read message-shaped fields off a template event.
+  // `entry.id` is the WABA id for template events — the handler
+  // needs it to resolve the owning account when the template has
+  // no local row yet (#534).
+  if (isTemplateWebhookField(change.field)) {
+    await handleTemplateWebhookChange(
+      {
+        field: change.field,
+        value: change.value as unknown,
+        wabaId,
+      },
+      supabaseAdmin(),
+    )
+    return
+  }
+
+  const value = change.value
+
+  // Handle status updates
+  if (value.statuses) {
+    for (const status of value.statuses) {
+      try {
+        await handleStatusUpdate(supabaseAdmin(), status)
+      } catch (error) {
+        console.error('[webhook] failed to apply status:', status.id, error)
+      }
+    }
+  }
+
+  // Handle incoming messages
+  if (!value.messages || !value.contacts) return
+
+  const phoneNumberId = value.metadata.phone_number_id
+
+  // Find user's config by phone_number_id. `.single()` returns
+  // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
+  // operators see the real cause in logs. ≥2 rows shouldn't happen
+  // post-migration 013 (UNIQUE constraint), but a row created
+  // before the constraint, or a race, would still surface here.
+  const { data: configRows, error: configError } = await supabaseAdmin()
+    .from('whatsapp_config')
+    .select('*')
+    .eq('phone_number_id', phoneNumberId)
+
+  if (configError) {
+    console.error(
+      'Error fetching whatsapp_config for phone_number_id:',
+      phoneNumberId,
+      configError
+    )
+    return
+  }
+
+  if (!configRows || configRows.length === 0) {
+    console.error('No config found for phone_number_id:', phoneNumberId)
+    return
+  }
+
+  if (configRows.length > 1) {
+    console.error(
+      `Multiple configs (${configRows.length}) found for phone_number_id:`,
+      phoneNumberId,
+      '— inbound message dropped. Resolve duplicates so each number maps to a single account.',
+      'Account owners:',
+      configRows.map((r: { account_id: string; user_id: string }) => `${r.account_id} (admin ${r.user_id})`)
+    )
+    return
+  }
+
+  const config = configRows[0]
+
+  const decryptedAccessToken = decrypt(config.access_token)
+
+  for (const message of value.messages) {
+    try {
+      await processMessage(
+        message,
+        contactForMessage(message, value.contacts),
+        // Tenancy — drives every contact / conversation lookup
+        // and the engines' active-row dispatch.
+        config.account_id,
+        // Audit / sender-of-record — used as the user_id on row
+        // inserts that need it for NOT NULL FK compliance. Always
+        // the admin who saved the WhatsApp config.
+        config.user_id,
+        decryptedAccessToken,
+        // Default ON: the column is NOT NULL DEFAULT TRUE, but a row
+        // read before migration 039 lands would have it undefined,
+        // and losing attachments is the failure mode worth avoiding.
+        config.mirror_inbound_media !== false
+      )
+    } catch (error) {
+      console.error('[webhook] failed to process message:', message.id, error)
+    }
+  }
+}
+
+/**
+ * The `contacts[]` entry describing a message's sender. The array lists
+ * senders, not messages (two messages from one person share an entry),
+ * so it can't be indexed alongside `messages[]` — that could hand one
+ * customer another's name and business-scoped user id.
+ */
+function contactForMessage(
+  message: WhatsAppMessage,
+  contacts: WaContactPayload[]
+): WaContactPayload | undefined {
+  const sender = contacts.find(
+    (c) =>
+      (!!message.from && c.wa_id === message.from) ||
+      (!!message.from_user_id && c.user_id === message.from_user_id)
+  )
+  return sender ?? (contacts.length === 1 ? contacts[0] : undefined)
 }
 
 async function processMessage(

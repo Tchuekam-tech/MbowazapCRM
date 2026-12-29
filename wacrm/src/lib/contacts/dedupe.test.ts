@@ -93,6 +93,38 @@ describe("findExistingContact", () => {
     return { from: () => builder } as unknown as SupabaseClient;
   }
 
+  it("filters on the digits-only column, so a number saved with formatting is found", async () => {
+    // Contacts typed by hand or imported from CSV keep their spacing in
+    // `phone`; only `phone_normalized` can be matched against an inbound id.
+    const stored = { id: "c1", phone: "+237 6 70 00 00 00", phone_normalized: "237670000000" };
+    const filters: Array<[string, string]> = [];
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      like: (column: string, pattern: string) => {
+        filters.push([column, pattern]);
+        const value = stored[column as "phone" | "phone_normalized"];
+        const rows = value.endsWith(pattern.slice(1)) ? [stored] : [];
+        return Promise.resolve({ data: rows, error: null });
+      },
+    };
+    const db = { from: () => builder } as unknown as SupabaseClient;
+
+    const hit = await findExistingContact(db, "acct", "237670000000");
+
+    expect(hit?.id).toBe("c1");
+    expect(filters).toEqual([["phone_normalized", "%70000000"]]);
+  });
+
+  it("prefers the exact number over another contact sharing its last 8 digits", async () => {
+    const db = stubDb([
+      { id: "other-country", phone: "+236 70 00 00 00" },
+      { id: "exact", phone: "+237 6 70 00 00 00" },
+    ]);
+    const hit = await findExistingContact(db, "acct", "+237670000000");
+    expect(hit?.id).toBe("exact");
+  });
+
   it("returns a trunk-variant match via phonesMatch", async () => {
     const db = stubDb([{ id: "c1", phone: "37063949836" }]);
     const hit = await findExistingContact(db, "acct", "+370 063 949 836");

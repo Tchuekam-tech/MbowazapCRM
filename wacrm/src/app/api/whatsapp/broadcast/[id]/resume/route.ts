@@ -22,6 +22,7 @@ import {
   BroadcastError,
   deliverBroadcast,
   finalizeBroadcastStatus,
+  sendDeadline,
 } from '@/lib/whatsapp/broadcast-core';
 import {
   claimBroadcastDelivery,
@@ -38,8 +39,10 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit';
 
-// The fan-out below is sequential over up to 1 000 recipients.
+// The fan-out below covers up to 1 000 recipients.
 export const maxDuration = 300;
+// Stop sending a little before the host would kill the function.
+const SEND_BUDGET_MS = 270_000;
 
 export async function POST(
   request: Request,
@@ -64,6 +67,26 @@ export async function POST(
     const scope: ResumeScope = RESUME_SCOPES.includes(body?.scope)
       ? body.scope
       : 'pending';
+
+    // A draft was never confirmed (or is still being written), and a
+    // scheduled campaign is the cron sweep's to send, at its own time.
+    const { data: current } = await supabase
+      .from('broadcasts')
+      .select('status')
+      .eq('id', id)
+      .eq('account_id', accountId)
+      .maybeSingle();
+    if (current?.status === 'draft' || current?.status === 'scheduled') {
+      return NextResponse.json(
+        {
+          error:
+            current.status === 'draft'
+              ? 'This broadcast is a draft and has not been sent yet.'
+              : 'This broadcast is scheduled and will be sent automatically.',
+        },
+        { status: 409 }
+      );
+    }
 
     // Claim BEFORE planning. Two clicks on Resume, or a click while an
     // earlier pass is still running, would otherwise both build a plan
@@ -98,7 +121,9 @@ export async function POST(
     const admin = supabaseAdmin();
     after(async () => {
       try {
-        await deliverBroadcast(admin, plan);
+        await deliverBroadcast(admin, plan, {
+          deadline: sendDeadline(SEND_BUDGET_MS),
+        });
       } catch (err) {
         console.error(
           '[broadcast-resume] delivery threw:',

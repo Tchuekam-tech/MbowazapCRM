@@ -19,6 +19,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { BroadcastError, type BroadcastPlan } from '@/lib/whatsapp/broadcast-core';
+import { finalizeBroadcastStatus } from '@/lib/whatsapp/broadcast-finalize';
+import { loadOptedOutContactIds } from '@/lib/contacts/opt-out';
+import { chunk, fetchAllRows } from '@/lib/supabase/fetch-all';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { META_ONLY_MESSAGE, whatsappProvider } from '@/lib/whatsapp/provider';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
@@ -64,6 +67,10 @@ function scopeStatuses(scope: ResumeScope): string[] {
  * WHERE no longer matches and it gets `false`. Returns false when the
  * broadcast doesn't exist on this account, too — the caller treats both
  * as "not yours to run".
+ *
+ * Also refused while a browser tab is still sending: the wizard's loop
+ * renews `delivery_lease_expires_at` (migration 060) as it goes, and the
+ * lease lapses a few minutes after the tab stops.
  */
 export async function claimBroadcastDelivery(
   db: SupabaseClient,
@@ -81,6 +88,9 @@ export async function claimBroadcastDelivery(
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .or(`delivery_locked_at.is.null,delivery_locked_at.lt.${staleCutoff}`)
+    .or(
+      `delivery_lease_expires_at.is.null,delivery_lease_expires_at.lt.${now.toISOString()}`
+    )
     .select('id');
 
   if (error) {
@@ -116,16 +126,21 @@ export interface ResumePlan {
   unsendable: number;
 }
 
+interface RecipientContact {
+  phone?: string | null;
+  account_id?: string;
+}
+
 interface RecipientRow {
   id: string;
+  contact_id: string | null;
   template_params: unknown;
-  contact: { phone?: string | null } | { phone?: string | null }[] | null;
+  contact: RecipientContact | RecipientContact[] | null;
 }
 
 /** Supabase renders an embedded to-one join as an object or a 1-array. */
-function contactPhone(row: RecipientRow): string | null {
-  const c = Array.isArray(row.contact) ? row.contact[0] : row.contact;
-  return c?.phone ?? null;
+function contactOf(row: RecipientRow): RecipientContact | null {
+  return (Array.isArray(row.contact) ? row.contact[0] : row.contact) ?? null;
 }
 
 /**
@@ -147,7 +162,7 @@ export async function planBroadcastResume(
 ): Promise<ResumePlan> {
   const { data: broadcast, error: bcError } = await db
     .from('broadcasts')
-    .select('id, template_name, template_language, audience_filter')
+    .select('id, status, template_name, template_language, audience_filter')
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .maybeSingle();
@@ -157,46 +172,70 @@ export async function planBroadcastResume(
   }
 
   const statuses = scopeStatuses(scope);
-  const { data: rawRows, error: recError } = await db
-    .from('broadcast_recipients')
-    .select('id, template_params, contact:contacts(phone)')
-    .eq('broadcast_id', broadcastId)
-    .in('status', statuses)
-    // Oldest first, so repeated capped passes chew through the backlog
-    // in a stable order instead of re-picking the same slice.
-    .order('created_at', { ascending: true });
-
-  if (recError) {
-    console.error('[broadcast-resume] recipient load failed:', recError.message);
+  let rows: RecipientRow[];
+  let optedOut: Set<string>;
+  try {
+    rows = await fetchAllRows<RecipientRow>((from, to) =>
+      db
+        .from('broadcast_recipients')
+        .select('id, contact_id, template_params, contact:contacts(phone, account_id)')
+        .eq('broadcast_id', broadcastId)
+        .in('status', statuses)
+        // Oldest first, so repeated capped passes chew through the
+        // backlog in a stable order instead of re-picking the same slice.
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
+    optedOut = await loadOptedOutContactIds(db, accountId);
+  } catch (err) {
+    console.error(
+      '[broadcast-resume] recipient load failed:',
+      err instanceof Error ? err.message : err
+    );
     throw new BroadcastError('internal', 'Failed to load recipients', 500);
   }
 
-  const rows = (rawRows ?? []) as RecipientRow[];
-
-  // A recipient whose contact has no usable phone can never send. Stamp
-  // it failed now: leaving it 'pending' would keep the broadcast in
-  // 'sending' forever, which is the very symptom being fixed.
-  const sendable: RecipientRow[] = [];
-  const unsendable: string[] = [];
+  // A recipient who can never be sent to is stamped failed now: leaving
+  // it 'pending' would keep the broadcast in 'sending' forever.
+  const sendable: { row: RecipientRow; phone: string }[] = [];
+  const unsendable = new Map<string, string[]>();
   for (const row of rows) {
-    const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
-    if (isValidE164(sanitized)) sendable.push(row);
-    else unsendable.push(row.id);
+    const contact = contactOf(row);
+    // The scheduler reads with the service role, so check the contact
+    // really belongs to this account before messaging it.
+    const phone =
+      contact && contact.account_id === accountId
+        ? sanitizePhoneForMeta(contact.phone ?? '')
+        : '';
+    const reason =
+      row.contact_id && optedOut.has(row.contact_id)
+        ? 'Contact opted out'
+        : isValidE164(phone)
+          ? null
+          : 'No valid phone number on contact';
+    if (reason === null) sendable.push({ row, phone });
+    else unsendable.set(reason, [...(unsendable.get(reason) ?? []), row.id]);
   }
-  if (unsendable.length > 0) {
-    await db
-      .from('broadcast_recipients')
-      .update({
-        status: 'failed',
-        error_message: 'No valid phone number on contact',
-      })
-      .in('id', unsendable);
+  let unsendableCount = 0;
+  for (const [reason, ids] of unsendable) {
+    unsendableCount += ids.length;
+    for (const part of chunk(ids)) {
+      await db
+        .from('broadcast_recipients')
+        .update({ status: 'failed', error_message: reason })
+        .in('id', part);
+    }
   }
 
   const slice = sendable.slice(0, RESUME_MAX_PER_REQUEST);
   const remaining = sendable.length - slice.length;
 
   if (slice.length === 0) {
+    // Nothing will move this campaign on, so settle its status here.
+    if (broadcast.status === 'sending' || broadcast.status === 'scheduled') {
+      await finalizeBroadcastStatus(db, broadcastId);
+    }
     throw new BroadcastError(
       'nothing_to_resume',
       scope === 'failed'
@@ -256,9 +295,9 @@ export async function planBroadcastResume(
     accessToken: decrypt(config.access_token),
     templateRow: resolvedTemplate.row,
     ...(headerMediaUrl ? { headerMediaUrl } : {}),
-    planned: slice.map((row) => ({
+    planned: slice.map(({ row, phone }) => ({
       recipientRowId: row.id,
-      phone: sanitizePhoneForMeta(contactPhone(row) ?? ''),
+      phone,
       params: Array.isArray(row.template_params)
         ? row.template_params.filter((p): p is string => typeof p === 'string')
         : [],
@@ -266,7 +305,7 @@ export async function planBroadcastResume(
     rejected: 0,
   };
 
-  return { plan, remaining, unsendable: unsendable.length };
+  return { plan, remaining, unsendable: unsendableCount };
 }
 
 /**

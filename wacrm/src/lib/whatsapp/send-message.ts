@@ -453,7 +453,9 @@ export async function sendMessageToConversation(
     console.error('[send-message] error inserting sent message:', msgError);
     throw new SendMessageError(
       'db_error',
-      `Message sent to Meta but failed to save to DB: ${msgError.message}`,
+      // The detail stays in the log. The caller must not retry: the
+      // customer already has the message.
+      'The message was sent but could not be saved. Do not send it again.',
       500
     );
   }

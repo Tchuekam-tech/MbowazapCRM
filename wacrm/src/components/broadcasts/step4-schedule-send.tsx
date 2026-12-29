@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  countAudience,
+  type AudienceConfig,
+} from '@/lib/broadcast-audience';
 import { MessageTemplate } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,18 +26,6 @@ function defaultLocalScheduleValue(): string {
   target.setSeconds(0, 0);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
-}
-
-interface AudienceConfig {
-  type: string;
-  tagIds?: string[];
-  excludeTagIds?: string[];
-  customField?: {
-    fieldId: string;
-    operator: string;
-    value: string;
-  };
-  csvContacts?: { phone: string; name?: string }[];
 }
 
 interface Step4Props {
@@ -67,8 +59,17 @@ export function Step4ScheduleSend({
   const [scheduledLocal, setScheduledLocal] = useState<string>(() =>
     defaultLocalScheduleValue(),
   );
-  const [estimatedReach, setEstimatedReach] = useState<number>(0);
+  // null when the audience could not be counted.
+  const [estimatedReach, setEstimatedReach] = useState<number | null>(null);
   const [loadingReach, setLoadingReach] = useState(true);
+  // A clock the render can read; it keeps "is this time still in the
+  // future?" honest while the page sits open.
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const scheduledDate =
     deliveryMode === 'schedule' && scheduledLocal
@@ -78,75 +79,27 @@ export function Step4ScheduleSend({
     deliveryMode === 'now' ||
     (scheduledDate !== null &&
       !Number.isNaN(scheduledDate.getTime()) &&
-      scheduledDate.getTime() > Date.now() + 60_000);
+      scheduledDate.getTime() > now + 60_000);
 
   useEffect(() => {
+    let stale = false;
     async function calculateReach() {
       setLoadingReach(true);
+      let reach: number | null = null;
       try {
-        const supabase = createClient();
-
-        const excludedIds = new Set<string>();
-        if (audience.excludeTagIds && audience.excludeTagIds.length > 0) {
-          const { data: exRows } = await supabase
-            .from('contact_tags')
-            .select('contact_id')
-            .in('tag_id', audience.excludeTagIds);
-          for (const r of exRows ?? []) excludedIds.add(r.contact_id);
-        }
-
-        if (audience.type === 'all') {
-          if (excludedIds.size === 0) {
-            const { count } = await supabase
-              .from('contacts')
-              .select('*', { count: 'exact', head: true });
-            setEstimatedReach(count ?? 0);
-          } else {
-            const { data: allRows } = await supabase.from('contacts').select('id');
-            setEstimatedReach(
-              (allRows ?? []).filter((c) => !excludedIds.has(c.id)).length,
-            );
-          }
-        } else if (audience.type === 'tags' && audience.tagIds && audience.tagIds.length > 0) {
-          const { data: contactTags } = await supabase
-            .from('contact_tags')
-            .select('contact_id')
-            .in('tag_id', audience.tagIds);
-
-          const uniqueIds = new Set(
-            (contactTags ?? [])
-              .map((ct) => ct.contact_id)
-              .filter((id) => !excludedIds.has(id)),
-          );
-          setEstimatedReach(uniqueIds.size);
-        } else if (audience.type === 'custom_field' && audience.customField?.fieldId) {
-          const { fieldId, operator, value } = audience.customField;
-          let q = supabase
-            .from('contact_custom_values')
-            .select('contact_id')
-            .eq('field_id', fieldId);
-          if (operator === 'is') q = q.eq('value', value);
-          else if (operator === 'is_not') q = q.neq('value', value);
-          else if (operator === 'contains') q = q.ilike('value', `%${value}%`);
-          else if (operator === 'is_not_empty') q = q.neq('value', '');
-          const { data: cfRows } = await q;
-          const uniqueIds = new Set(
-            (cfRows ?? [])
-              .map((r) => r.contact_id)
-              .filter((id) => !excludedIds.has(id)),
-          );
-          setEstimatedReach(uniqueIds.size);
-        } else if (audience.type === 'csv' && audience.csvContacts) {
-          setEstimatedReach(audience.csvContacts.length);
-        } else {
-          setEstimatedReach(0);
-        }
-      } finally {
-        setLoadingReach(false);
+        reach = (await countAudience(createClient(), audience)) ?? 0;
+      } catch (err) {
+        console.error('[broadcast] audience estimate failed:', err);
       }
+      if (stale) return;
+      setEstimatedReach(reach);
+      setLoadingReach(false);
     }
 
     calculateReach();
+    return () => {
+      stale = true;
+    };
   }, [audience]);
 
   const audienceLabel =
@@ -259,7 +212,7 @@ export function Step4ScheduleSend({
               ) : (
                 <>
                   <Users className="h-3.5 w-3.5 text-primary" />
-                  <p className="font-medium text-foreground">{estimatedReach.toLocaleString()}</p>
+                  <p className="font-medium text-foreground">{estimatedReach?.toLocaleString() ?? '—'}</p>
                 </>
               )}
             </div>
@@ -318,7 +271,13 @@ export function Step4ScheduleSend({
           <DialogTrigger
             render={
               <Button
-                disabled={!name.trim() || !isScheduleValid || isProcessing}
+                disabled={
+                  !name.trim() ||
+                  !isScheduleValid ||
+                  isProcessing ||
+                  loadingReach ||
+                  estimatedReach === null
+                }
                 className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               />
             }
@@ -345,7 +304,7 @@ export function Step4ScheduleSend({
               <DialogDescription className="text-muted-foreground">
                 {deliveryMode === 'schedule' && scheduledDate
                   ? t.rich('scheduleSend.confirmScheduleDesc', {
-                      count: estimatedReach,
+                      count: estimatedReach ?? 0,
                       template: template.name,
                       when: scheduledDate.toLocaleString(),
                       b: (chunks) => (
@@ -353,7 +312,7 @@ export function Step4ScheduleSend({
                       ),
                     })
                   : t.rich('scheduleSend.confirmDesc', {
-                      count: estimatedReach,
+                      count: estimatedReach ?? 0,
                       template: template.name,
                       b: (chunks) => (
                         <span className="font-medium text-popover-foreground">{chunks}</span>
@@ -372,6 +331,11 @@ export function Step4ScheduleSend({
               <Button
                 onClick={() => {
                   setShowConfirm(false);
+                  // The dialog may have been open past the chosen time.
+                  if (scheduledDate && scheduledDate.getTime() <= Date.now() + 60_000) {
+                    setNow(Date.now());
+                    return;
+                  }
                   if (deliveryMode === 'schedule' && scheduledDate && onSchedule) {
                     onSchedule(scheduledDate.toISOString());
                   } else {

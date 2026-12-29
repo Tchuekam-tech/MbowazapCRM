@@ -78,8 +78,10 @@ import { cn } from "@/lib/utils"
 // ------------------------------------------------------------
 
 export interface BuilderStep {
-  /** Client id; the API assigns real UUIDs server-side. */
+  /** Client id, for React keys and tree addressing. */
   cid: string
+  /** Database id, kept across saves so parked waits survive an edit. */
+  id?: string
   step_type: AutomationStepType
   step_config: Record<string, unknown>
   branches?: { yes: BuilderStep[]; no: BuilderStep[] }
@@ -653,6 +655,8 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
   function addStepAt(parent: ParentScope, index: number, type: AutomationStepType) {
     const node: BuilderStep = {
       cid: cid(),
+      // Absent outside secure contexts; the server assigns one then.
+      id: globalThis.crypto?.randomUUID?.(),
       step_type: type,
       step_config: blankConfig(type),
       branches: type === "condition" ? { yes: [], no: [] } : undefined,
@@ -1553,6 +1557,7 @@ function previewFor(step: BuilderStep): string {
 // ------------------------------------------------------------
 
 interface ApiStep {
+  id?: string
   step_type: string
   step_config: Record<string, unknown>
   branches?: { yes?: ApiStep[]; no?: ApiStep[] }
@@ -1560,6 +1565,7 @@ interface ApiStep {
 
 export function toApiSteps(steps: BuilderStep[]): ApiStep[] {
   return steps.map((s) => ({
+    ...(s.id ? { id: s.id } : {}),
     step_type: s.step_type,
     step_config: s.step_config,
     branches: s.branches
@@ -1582,6 +1588,7 @@ export interface ServerStepNode {
 export function fromServerSteps(nodes: ServerStepNode[]): BuilderStep[] {
   return nodes.map((n) => ({
     cid: cid(),
+    id: n.id,
     step_type: n.step_type as AutomationStepType,
     step_config: n.step_config ?? {},
     branches:

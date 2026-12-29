@@ -83,6 +83,11 @@ const TOKEN_HINT =
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80007, 130429, 131048, 131056])
 const TEMPORARY_CODES = new Set([1, 2, 131000, 133004, 133016])
 
+/** Meta refused the call but says to try again: throttling or a fault on its side. */
+export function isTransientMetaCode(code: number | null): boolean {
+  return code !== null && (RATE_LIMIT_CODES.has(code) || TEMPORARY_CODES.has(code))
+}
+
 function isMetaErrorLike(err: unknown): err is MetaErrorLike {
   return (
     typeof err === 'object' &&

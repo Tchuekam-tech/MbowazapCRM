@@ -46,6 +46,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: MCP server typecheck
+        run: npm ci && npm run typecheck
+        working-directory: wacrm/mcp-server
+
   mbowazap-bot:
     name: TchuekBot Gateway — Syntax & Tests
     runs-on: ubuntu-latest
@@ -54,6 +58,8 @@ jobs:
         working-directory: antisnowflake-bot-main
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true # catalog images
 
       - uses: actions/setup-node@v4
         with:

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const chalk = require('chalk');
+const { ownerAlertJid } = require('./ownerAlerts');
 
 // Memory-based state store (resets cleanly on bot restart)
 const state = new Map();
@@ -290,7 +291,7 @@ function getWarmupDailyLimit(scope = null) {
 
 // Helper to check if a sender is the owner
 function isOwner(senderId, activeSettings) {
-    const ownerNum = String((activeSettings && activeSettings.ownerNumber) || '237653683174');
+    const ownerNum = String((activeSettings && activeSettings.ownerNumber) || '');
     const cleanedOwner = ownerNum.replace(/[^0-9]/g, '');
     const cleanedSender = extractDigitsFromJid(senderId);
     return !!cleanedSender && cleanedSender === cleanedOwner;
@@ -354,8 +355,8 @@ async function processSecurityCheck(sock, senderId, senderName, activeSettings, 
 
         // Notify owner
         try {
-            const ownerNum = (activeSettings.ownerNumber || '237653683174').replace(/[^0-9]/g, '') + '@s.whatsapp.net';
-            await sock.sendMessage(ownerNum, {
+            const ownerNum = ownerAlertJid(sock, activeSettings);
+            if (ownerNum) await sock.sendMessage(ownerNum, {
                 text: `ℹ️ *Notification Opt-Out*\n\nLe contact @${senderId.split('@')[0]} a envoyé *STOP* et a été désinscrit automatiquement pour protéger le numéro des signalements.`,
                 mentions: [senderId]
             });
@@ -386,8 +387,8 @@ async function processSecurityCheck(sock, senderId, senderName, activeSettings, 
 
         // Notify owner and pause AI in memory
         try {
-            const ownerNum = (activeSettings.ownerNumber || '237653683174').replace(/[^0-9]/g, '') + '@s.whatsapp.net';
-            await sock.sendMessage(ownerNum, {
+            const ownerNum = ownerAlertJid(sock, activeSettings);
+            if (ownerNum) await sock.sendMessage(ownerNum, {
                 text: `🚨 *DEMANDE DE CONSEILLER HUMAIN*\n\nLe prospect @${senderId.split('@')[0]} (${senderName}) a demandé à parler à une personne.\n\n_⏸️ L'IA a été mise en pause pour vous laisser la main._`,
                 mentions: [senderId]
             });
@@ -465,14 +466,11 @@ async function recordBotResponse(sock, senderId, senderName, activeSettings) {
         console.log(chalk.bold(chalk.red(`[AntiSpam] Blacklisted ${senderId.split('@')[0]} — 2 unanswered messages`)));
 
         try {
-            let ownerJid = activeSettings.ownerNumber || '237653683174';
-            if (!ownerJid.endsWith('@s.whatsapp.net')) {
-                ownerJid = ownerJid.replace(/[^0-9]/g, '') + '@s.whatsapp.net';
-            }
+            const ownerJid = ownerAlertJid(sock, activeSettings);
 
             const alertText = `🚨 *TCHUEK-TECH SECURITY ALERT* 🚨\n\n*Prospect mis en sourdine (Lead froid)*\n👤 *Nom*: ${senderName}\n📱 *Numéro*: @${senderId.split('@')[0]}\n🕒 *Heure*: ${new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Douala' })}\n\n*Raison*: 2 messages du bot restés sans réponse. Le bot n'enverra plus de relance automatique pour éviter les signalements. Vous pouvez reprendre la main manuellement.`;
 
-            await sock.sendMessage(ownerJid, { 
+            if (ownerJid) await sock.sendMessage(ownerJid, { 
                 text: alertText, 
                 mentions: [senderId] 
             });

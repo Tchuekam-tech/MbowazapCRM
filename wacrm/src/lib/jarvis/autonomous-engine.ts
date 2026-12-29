@@ -669,6 +669,15 @@ export async function executeJarvisAction(
         const tagName = String(action.payload?.tagName ?? 'Jarvis-Priority').trim().slice(0, 40);
         const tagColor = String(action.payload?.tagColor ?? '#10b981');
 
+        // Members can write action rows, and this client bypasses RLS.
+        const { data: ownContact } = await db
+          .from('contacts')
+          .select('id')
+          .eq('id', action.target_contact_id)
+          .eq('account_id', accountId)
+          .maybeSingle();
+        if (!ownContact) throw new Error('Target contact not found in account');
+
         const { data: existingTag } = await db
           .from('tags')
           .select('id')
@@ -862,6 +871,16 @@ export async function executeJarvisAction(
   }
 }
 
+/** A run still 'running' after this long died with its process. */
+const STALE_RUN_MS = 10 * 60_000;
+
+export class JarvisRunInProgressError extends Error {
+  constructor() {
+    super('A Jarvis cycle is already running for this account');
+    this.name = 'JarvisRunInProgressError';
+  }
+}
+
 /**
  * Runs one complete autonomous Jarvis brain cycle for an account:
  *   Observe entire ecosystem -> Reason -> Apply guardrails -> Execute or Queue -> Audit
@@ -880,6 +899,19 @@ export async function runJarvisCycle(
     loadCompanyProfile(db, accountId),
   ]);
 
+  // Migration 058 allows one running cycle per account. Retire one whose
+  // process died, or it would block every later cycle.
+  await db
+    .from('jarvis_runs')
+    .update({
+      status: 'failed',
+      completed_at: new Date().toISOString(),
+      error_message: 'Recovered stale running cycle',
+    })
+    .eq('account_id', accountId)
+    .eq('status', 'running')
+    .lt('started_at', new Date(Date.now() - STALE_RUN_MS).toISOString());
+
   const { data: runRow, error: runInsertErr } = await db
     .from('jarvis_runs')
     .insert({
@@ -890,6 +922,7 @@ export async function runJarvisCycle(
     .select('*')
     .single();
 
+  if (runInsertErr?.code === '23505') throw new JarvisRunInProgressError();
   if (runInsertErr || !runRow) {
     throw new Error(runInsertErr?.message || 'Failed to start Jarvis run');
   }
@@ -1123,13 +1156,13 @@ export async function processScheduledJarvisCycles(
   await mapWithConcurrency(dueAccounts, 3, async (accountId) => {
     try {
       // Prevent overlapping cron ticks from launching duplicate concurrent cycles.
-      const tenMinAgoIso = new Date(Date.now() - 10 * 60_000).toISOString();
+      const staleBeforeIso = new Date(Date.now() - STALE_RUN_MS).toISOString();
       const { data: activeRun } = await db
         .from('jarvis_runs')
         .select('id')
         .eq('account_id', accountId)
         .eq('status', 'running')
-        .gte('started_at', tenMinAgoIso)
+        .gte('started_at', staleBeforeIso)
         .limit(1)
         .maybeSingle();
       if (activeRun) return;

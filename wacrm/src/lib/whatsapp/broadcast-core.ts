@@ -30,6 +30,10 @@ import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import type { MessageTemplate } from '@/types';
 import { findOrCreateContact } from '@/lib/api/v1/contacts';
 import { mapWithConcurrency } from '@/lib/server/concurrency';
+import { loadOptedOutContactIds } from '@/lib/contacts/opt-out';
+import { finalizeBroadcastStatus } from '@/lib/whatsapp/broadcast-finalize';
+
+export { finalizeBroadcastStatus };
 
 /** Thrown by createBroadcast on a caller-visible failure; route maps it. */
 export class BroadcastError extends Error {
@@ -75,6 +79,8 @@ export interface BroadcastPlan {
   planned: PlannedRecipient[];
   /** Phones rejected up front (invalid E.164) — counted as failed. */
   rejected: number;
+  /** Recipients left out because their contact opted out. */
+  optedOut?: number;
 }
 
 const MAX_RECIPIENTS = 1000;
@@ -195,6 +201,16 @@ export async function createBroadcast(
     );
   }
 
+  const optedOut = await loadOptedOutContactIds(db, accountId);
+  const eligible = deduped.filter((r) => !optedOut.has(r.contactId));
+  if (eligible.length === 0) {
+    throw new BroadcastError(
+      'bad_request',
+      'Every recipient has opted out of messages',
+      400
+    );
+  }
+
   // Persist the broadcast + its recipients. The count columns
   // (sent/delivered/read/replied/failed) are owned by the DB aggregate
   // trigger (migrations 003/005) and derived purely from
@@ -218,11 +234,11 @@ export async function createBroadcast(
       p_name: name || `API broadcast (${templateName})`,
       p_template_name: templateName,
       p_template_language: resolvedTemplate.language,
-      p_total_recipients: deduped.length,
-      p_contact_ids: deduped.map((r) => r.contactId),
+      p_total_recipients: eligible.length,
+      p_contact_ids: eligible.map((r) => r.contactId),
       // Frozen per-recipient params (migration 038) — without them a
       // resume of this broadcast has no way to reconstruct {{1}}.
-      p_template_params: deduped.map((r) => r.params),
+      p_template_params: eligible.map((r) => r.params),
     }
   );
   if (createErr || !createdRows || createdRows.length === 0) {
@@ -234,7 +250,7 @@ export async function createBroadcast(
 
   // Pair each inserted recipient row back to its phone/params by
   // contact_id — unambiguous now that duplicates are collapsed.
-  const byContact = new Map(deduped.map((r) => [r.contactId, r]));
+  const byContact = new Map(eligible.map((r) => [r.contactId, r]));
   const planned: PlannedRecipient[] = createdRows.map(
     (row: { recipient_id: string; contact_id: string }) => {
       const r = byContact.get(row.contact_id)!;
@@ -251,6 +267,7 @@ export async function createBroadcast(
     templateRow,
     planned,
     rejected,
+    optedOut: deduped.length - eligible.length,
   };
 }
 
@@ -269,18 +286,67 @@ export async function createBroadcast(
  */
 const BROADCAST_CONCURRENCY = 5;
 
+/**
+ * When to stop starting new sends so the host does not kill the function
+ * mid-send. Only Vercel enforces `maxDuration`; a long-running server
+ * (Docker, Railway) can finish the whole list.
+ */
+export function sendDeadline(budgetMs: number): number | undefined {
+  return process.env.VERCEL ? Date.now() + budgetMs : undefined;
+}
+
+export interface DeliverOptions {
+  /**
+   * Epoch ms after which no new send starts. Hosts kill a function at
+   * its time limit; stopping first leaves the rest cleanly 'pending'.
+   */
+  deadline?: number;
+}
+
+export interface DeliverResult {
+  /** Not attempted because the deadline passed; still 'pending'. */
+  skipped: number;
+  /**
+   * Attempted, but the outcome could not be saved, so the row still
+   * reads 'pending'. Sending these again could message someone twice.
+   */
+  unrecorded: number;
+}
+
 export async function deliverBroadcast(
   db: SupabaseClient,
-  plan: BroadcastPlan
-): Promise<void> {
+  plan: BroadcastPlan,
+  options: DeliverOptions = {}
+): Promise<DeliverResult> {
+  const result: DeliverResult = { skipped: 0, unrecorded: 0 };
+
+  const record = async (rowId: string, patch: Record<string, unknown>) => {
+    const save = () =>
+      db.from('broadcast_recipients').update(patch).eq('id', rowId);
+    let { error } = await save();
+    if (error) ({ error } = await save());
+    if (error) {
+      result.unrecorded++;
+      console.error(
+        `[broadcast-core] could not record the outcome for recipient ${rowId}:`,
+        error.message
+      );
+    }
+  };
+
   await mapWithConcurrency(plan.planned, BROADCAST_CONCURRENCY, async (recipient) => {
+    if (options.deadline !== undefined && Date.now() >= options.deadline) {
+      result.skipped++;
+      return;
+    }
+
     const variants = phoneVariants(recipient.phone);
     let sentMessageId: string | null = null;
     let lastError: string | null = null;
 
     for (const variant of variants) {
       try {
-        const result = await sendTemplateMessage({
+        const sent = await sendTemplateMessage({
           phoneNumberId: plan.phoneNumberId,
           accessToken: plan.accessToken,
           to: variant,
@@ -292,7 +358,7 @@ export async function deliverBroadcast(
             : {}),
           params: recipient.params,
         });
-        sentMessageId = result.messageId;
+        sentMessageId = sent.messageId;
         lastError = null;
         break;
       } catch (error) {
@@ -304,70 +370,20 @@ export async function deliverBroadcast(
     }
 
     if (sentMessageId) {
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'sent',
-          sent_at: new Date().toISOString(),
-          whatsapp_message_id: sentMessageId,
-          error_message: null,
-        })
-        .eq('id', recipient.recipientRowId);
+      await record(recipient.recipientRowId, {
+        status: 'sent',
+        sent_at: new Date().toISOString(),
+        whatsapp_message_id: sentMessageId,
+        error_message: null,
+      });
     } else {
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'failed',
-          error_message: lastError || 'Unknown error',
-        })
-        .eq('id', recipient.recipientRowId);
+      await record(recipient.recipientRowId, {
+        status: 'failed',
+        error_message: lastError || 'Unknown error',
+      });
     }
   });
 
   await finalizeBroadcastStatus(db, plan.broadcastId);
-}
-
-/**
- * Flip a broadcast out of `sending` once no recipient is left pending.
- *
- * Derived from the recipient rows rather than from a counter local to
- * one delivery pass: a resume (issue #472) delivers only the leftovers,
- * so "nothing sent *this* pass" must not mark a campaign failed when
- * 800 of its 1 000 recipients went out earlier. `failed` means every
- * single recipient failed; anything else that reached Meta is `sent`,
- * with the per-recipient failures visible in `failed_count`.
- *
- * Per-status counts stay trigger-owned (migrations 003/005) — only the
- * terminal `status` is written here.
- */
-export async function finalizeBroadcastStatus(
-  db: SupabaseClient,
-  broadcastId: string
-): Promise<void> {
-  const countWhere = async (status: string): Promise<number> => {
-    const { count } = await db
-      .from('broadcast_recipients')
-      .select('id', { count: 'exact', head: true })
-      .eq('broadcast_id', broadcastId)
-      .eq('status', status);
-    return count ?? 0;
-  };
-
-  // Still work outstanding (a capped resume pass) — leave it 'sending'
-  // so the UI keeps offering Resume.
-  if ((await countWhere('pending')) > 0) return;
-
-  const failed = await countWhere('failed');
-  const { count: total } = await db
-    .from('broadcast_recipients')
-    .select('id', { count: 'exact', head: true })
-    .eq('broadcast_id', broadcastId);
-
-  await db
-    .from('broadcasts')
-    .update({
-      status: failed > 0 && failed === (total ?? 0) ? 'failed' : 'sent',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', broadcastId);
+  return result;
 }

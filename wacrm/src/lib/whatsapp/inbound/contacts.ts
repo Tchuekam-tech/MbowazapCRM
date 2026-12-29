@@ -45,6 +45,15 @@ export async function findContactByWaUserId(
   return data ?? null;
 }
 
+/** Blank, or the number, BSUID or username a row is created with. */
+function hasPlaceholderName(contact: ContactRow): boolean {
+  const name = (contact.name ?? '').trim();
+  if (!name) return true;
+  if (name === contact.wa_user_id || name === contact.wa_username) return true;
+  const digits = normalizePhone(name);
+  return digits !== '' && digits === normalizePhone(contact.phone ?? '');
+}
+
 /**
  * Fields worth writing back onto a contact we just matched, given what
  * this delivery told us. Returns null when nothing changed, so the
@@ -64,13 +73,13 @@ export function contactIdentityPatch(
 ): Record<string, unknown> | null {
   const patch: Record<string, unknown> = {};
 
-  // Only ever from a label Meta actually supplied. `identityDisplayName`
-  // falls back to the phone number / BSUID, which is the right choice
-  // for a brand-new row but would clobber an agent's hand-edited name
-  // on every inbound message from a contact with no WhatsApp profile
-  // name.
+  // Only ever from a label Meta actually supplied, and only over a name
+  // nobody typed: replacing every name with the sender's profile name
+  // would undo the team's edits on each inbound message.
   const name = identity.name || identity.waUsername;
-  if (name && name !== existing.name) patch.name = name;
+  if (name && name !== existing.name && hasPlaceholderName(existing)) {
+    patch.name = name;
+  }
 
   if (identity.waUserId && identity.waUserId !== existing.wa_user_id) {
     patch.wa_user_id = identity.waUserId;
