@@ -1,6 +1,42 @@
-const gTTS = require('gtts');
-const fs = require('fs');
-const path = require('path');
+const TTS_URL = 'https://translate.google.com/translate_tts';
+const MAX_PART = 100; // characters the endpoint accepts per request
+
+/** Split on spaces into pieces short enough to synthesize. */
+function splitText(text) {
+    const parts = [];
+    let part = '';
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+        for (let i = 0; i < word.length; i += MAX_PART) {
+            const piece = word.slice(i, i + MAX_PART);
+            if (part && part.length + 1 + piece.length > MAX_PART) {
+                parts.push(part);
+                part = '';
+            }
+            part = part ? `${part} ${piece}` : piece;
+        }
+    }
+    if (part) parts.push(part);
+    return parts;
+}
+
+/** MP3 speech for `text`: one request per piece, joined. */
+async function synthesize(text, language) {
+    const parts = splitText(text);
+    const audio = [];
+    for (const [idx, part] of parts.entries()) {
+        const query = new URLSearchParams({
+            ie: 'UTF-8', q: part, tl: language, client: 'tw-ob',
+            total: String(parts.length), idx: String(idx), textlen: String(part.length),
+        });
+        const res = await fetch(`${TTS_URL}?${query}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://translate.google.com/' },
+            signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) throw new Error(`TTS request failed with HTTP ${res.status}`);
+        audio.push(Buffer.from(await res.arrayBuffer()));
+    }
+    return Buffer.concat(audio);
+}
 
 async function ttsCommand(sock, chatId, text, message, language = 'en') {
     if (!text || !text.trim()) {
@@ -8,31 +44,16 @@ async function ttsCommand(sock, chatId, text, message, language = 'en') {
         return;
     }
 
-    const tmpDir = path.join(__dirname, '..', 'tmp');
-    fs.mkdirSync(tmpDir, { recursive: true });
-    const filePath = path.join(tmpDir, `tts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.mp3`);
-
     try {
-        const gtts = new gTTS(text.trim(), language);
-        await new Promise((resolve, reject) => {
-            gtts.save(filePath, (err) => {
-                if (err) reject(err);
-                else resolve();
-            });
-        });
-
         await sock.sendMessage(chatId, {
-            audio: { url: filePath },
+            audio: await synthesize(text.trim(), language),
             mimetype: 'audio/mpeg',
         }, { quoted: message });
     } catch (err) {
         console.error('Error in ttsCommand:', err);
         await sock.sendMessage(chatId, { text: '❌ Error generating TTS audio.' }, { quoted: message });
-    } finally {
-        try {
-            if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-        } catch (_) {}
     }
 }
 
 module.exports = ttsCommand;
+module.exports.splitText = splitText;

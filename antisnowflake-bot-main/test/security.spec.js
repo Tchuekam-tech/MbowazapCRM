@@ -106,3 +106,19 @@ test('owner alerts never leave the business that owns the session', () => {
     assert.equal(ownerAlertJid(sock, settings, { MBOWAZAP_SECRET: 'x' }), '237611111111@s.whatsapp.net');
     assert.equal(ownerAlertJid({}, { ownerNumber: '' }, {}), null);
 });
+
+test('text to speech splits long text and joins the audio', async (t) => {
+    const tts = require('../commands/tts');
+    const words = Array(60).fill('bonjour').join(' ');
+    const parts = tts.splitText(words);
+    assert.ok(parts.length > 1 && parts.every((p) => p.length <= 100));
+    assert.equal(parts.join(' '), words);
+    assert.ok(tts.splitText('x'.repeat(250)).every((p) => p.length <= 100));
+
+    const realFetch = global.fetch;
+    t.after(() => { global.fetch = realFetch; });
+    global.fetch = async () => new Response('mp3');
+    const sent = [];
+    await tts({ sendMessage: async (_jid, content) => sent.push(content) }, 'chat', words, undefined, 'fr');
+    assert.equal(sent[0].audio.toString(), 'mp3'.repeat(parts.length));
+});

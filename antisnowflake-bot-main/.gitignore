@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 
 # Environment & Secrets
 .env
@@ -32,6 +31,7 @@ data/processedIds.json
 data/warmup_state.json
 data/leads.json
 data/deleted.json
+data/statusMedia/
 data/bridge/
 scratch/
 *Test.js
