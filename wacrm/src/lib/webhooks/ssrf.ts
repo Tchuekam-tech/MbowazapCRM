@@ -19,31 +19,75 @@
 // ============================================================
 
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 
-/** True for loopback / private / link-local / reserved IPv4 or IPv6. */
+/** IPv4 ranges that are not public unicast (IANA special-purpose registry). */
+const NON_PUBLIC_V4 = new BlockList();
+for (const [network, prefix] of [
+  ['0.0.0.0', 8], // "this" network
+  ['10.0.0.0', 8], // private
+  ['100.64.0.0', 10], // CGNAT
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local, cloud metadata
+  ['172.16.0.0', 12], // private
+  ['192.0.0.0', 24], // protocol assignments
+  ['192.0.2.0', 24], // documentation
+  ['192.88.99.0', 24], // 6to4 relay
+  ['192.168.0.0', 16], // private
+  ['198.18.0.0', 15], // benchmarking
+  ['198.51.100.0', 24], // documentation
+  ['203.0.113.0', 24], // documentation
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved, broadcast
+] as const) {
+  NON_PUBLIC_V4.addSubnet(network, prefix, 'ipv4');
+}
+NON_PUBLIC_V4.addAddress('168.63.129.16'); // Azure host agent
+
+/** The eight 16-bit groups of an IPv6 address, or null if unparsable. */
+function ipv6Groups(ip: string): number[] | null {
+  let canonical: string;
+  try {
+    // The URL parser rewrites every spelling (dotted tail included) as hex.
+    canonical = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return null; // zone ids and junk
+  }
+  const [head, tail] = canonical.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const fill =
+    tail === undefined
+      ? []
+      : Array<string>(8 - left.length - right.length).fill('0');
+  return [...left, ...fill, ...right].map((group) => parseInt(group, 16));
+}
+
+/** True for anything that is not a public unicast IPv4 or IPv6 address. */
 export function isPrivateOrReservedIp(ip: string): boolean {
-  const v4 = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    if (a === 0) return true; // "this" network
-    if (a === 10) return true; // private
-    if (a === 127) return true; // loopback
-    if (a === 169 && b === 254) return true; // link-local + cloud metadata
-    if (a === 172 && b >= 16 && b <= 31) return true; // private
-    if (a === 192 && b === 168) return true; // private
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-    return false;
+  const bare = ip.replace(/^\[|\]$/g, '');
+  const family = isIP(bare);
+  if (family === 4) return NON_PUBLIC_V4.check(bare, 'ipv4');
+  if (family !== 6) return true;
+
+  const g = ipv6Groups(bare);
+  if (!g) return true;
+  // IPv4 carried inside IPv6 (::ffff:a.b.c.d, NAT64) is as public as the IPv4.
+  const mapped = g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff;
+  const nat64 =
+    g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0);
+  if (mapped || nat64) {
+    return isPrivateOrReservedIp(
+      `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`,
+    );
   }
 
-  const v6 = ip.toLowerCase().replace(/^\[|\]$/g, '');
-  if (v6 === '::1' || v6 === '::') return true; // loopback / unspecified
-  if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb'))
-    return true; // fe80::/10 link-local
-  if (v6.startsWith('fc') || v6.startsWith('fd')) return true; // fc00::/7 ULA
-  const mapped = v6.match(/::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (mapped) return isPrivateOrReservedIp(mapped[1]); // IPv4-mapped
+  // Only global unicast (2000::/3) is public, minus Teredo, documentation
+  // and 6to4 (which embeds an IPv4 address).
+  if ((g[0] & 0xe000) !== 0x2000) return true;
+  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0x0db8)) return true;
+  if (g[0] === 0x2002) return true;
+  if (g[0] === 0x3fff && (g[1] & 0xf000) === 0) return true;
   return false;
 }
 
@@ -56,7 +100,9 @@ export function isPrivateOrReservedIp(ip: string): boolean {
 export async function isDeliverableUrl(rawUrl: string): Promise<boolean> {
   let host: string;
   try {
-    host = new URL(rawUrl).hostname.replace(/^\[|\]$/g, '');
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    host = url.hostname.replace(/^\[|\]$/g, '');
   } catch {
     return false;
   }
@@ -80,4 +126,51 @@ export async function isDeliverableUrl(rawUrl: string): Promise<boolean> {
   } catch {
     return false; // unresolvable → not deliverable
   }
+}
+
+const MAX_MEDIA_REDIRECTS = 3;
+
+/**
+ * A media link the MboWazap gateway is about to download from inside its
+ * own network, and send to a chat. Our own storage is trusted wherever it
+ * lives; anything else must be public, redirects included. Redirects are
+ * followed here, checking each hop, so the gateway can refuse them.
+ * Returns the URL to hand over, or null if it may not be fetched.
+ */
+export async function resolveMediaUrl(
+  rawUrl: string,
+  storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL,
+): Promise<string | null> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (
+    storageUrl &&
+    url.origin === new URL(storageUrl).origin &&
+    url.pathname.startsWith('/storage/v1/object/')
+  ) {
+    return url.toString();
+  }
+
+  for (let hop = 0; hop <= MAX_MEDIA_REDIRECTS; hop++) {
+    if (!(await isDeliverableUrl(url.toString()))) return null;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      return null;
+    }
+    await res.body?.cancel().catch(() => {});
+    if (res.status < 300 || res.status >= 400) return url.toString();
+    const location = res.headers.get('location');
+    if (!location) return null;
+    url = new URL(location, url);
+  }
+  return null;
 }

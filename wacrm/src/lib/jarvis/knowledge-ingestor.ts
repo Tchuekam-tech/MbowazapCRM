@@ -14,6 +14,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { inflateRawSync, inflateSync } from 'node:zlib';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isPrivateOrReservedIp } from '@/lib/webhooks/ssrf';
 import { loadEmbeddingsKey } from '@/lib/ai/config';
 import { ingestDocument } from '@/lib/ai/knowledge';
 import { chunkText } from '@/lib/ai/chunk';
@@ -403,56 +404,7 @@ export async function saveAndIndexCompanyProfile(
 // 2. SSRF-Hardened Website Crawler & HTML Cleaner
 // ------------------------------------------------------------
 
-function isPrivateIpv4Octets(a: number, b: number): boolean {
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true; // link-local / cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  if (a >= 224) return true; // multicast / reserved
-  return false;
-}
-
-export function isPrivateOrBlockedIp(ip: string): boolean {
-  const lower = ip.toLowerCase().trim().replace(/^\[|\]$/g, '');
-  if (!lower) return true;
-
-  // Strip IPv4-mapped IPv6 prefix ::ffff: (handles both dotted and hex forms like ::ffff:7f00:1)
-  if (lower.startsWith('::ffff:')) {
-    const tail = lower.slice(7);
-    if (isIP(tail) === 4) {
-      const parts = tail.split('.').map(Number);
-      if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return true;
-      return isPrivateIpv4Octets(parts[0]!, parts[1]!);
-    }
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
-    if (hexMatch) {
-      const hi = Number.parseInt(hexMatch[1]!, 16);
-      const a = (hi >>> 8) & 0xff;
-      const b = hi & 0xff;
-      return isPrivateIpv4Octets(a, b);
-    }
-    return true;
-  }
-
-  if (isIP(lower) === 4) {
-    const parts = lower.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return true;
-    return isPrivateIpv4Octets(parts[0]!, parts[1]!);
-  }
-
-  if (isIP(lower) === 6) {
-    if (lower === '::' || lower === '::1') return true;
-    // Block full fe80::/10 link-local, fc00::/7 unique local, ff00::/8 multicast, and 0:0:0:0:0:ffff:...
-    if (/^fe[89ab][0-9a-f]:/.test(lower) || lower.startsWith('fc') || lower.startsWith('fd')) {
-      return true;
-    }
-    if (lower.startsWith('ff') || /^0*:0*:0*:0*:0*:ffff:/.test(lower)) return true;
-    return false;
-  }
-
-  return true;
-}
+export { isPrivateOrReservedIp as isPrivateOrBlockedIp };
 
 export async function validatePublicHttpUrl(
   rawUrl: string,
@@ -489,7 +441,7 @@ export async function validatePublicHttpUrl(
   }
 
   if (isIP(bareHost)) {
-    if (isPrivateOrBlockedIp(bareHost)) {
+    if (isPrivateOrReservedIp(bareHost)) {
       throw new Error('Private IP addresses are not allowed');
     }
   } else if (!opts.skipDnsLookup) {
@@ -499,7 +451,7 @@ export async function validatePublicHttpUrl(
     } catch {
       throw new Error(`Could not resolve domain "${bareHost}"`);
     }
-    if (!records.length || records.some((r) => isPrivateOrBlockedIp(r.address))) {
+    if (!records.length || records.some((r) => isPrivateOrReservedIp(r.address))) {
       throw new Error('Website resolves to a private or disallowed IP address');
     }
   }

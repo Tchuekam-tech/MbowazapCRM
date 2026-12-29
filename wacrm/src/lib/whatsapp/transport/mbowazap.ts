@@ -38,6 +38,7 @@ import {
   type TargetContact,
   type WhatsAppTransport,
 } from './types';
+import { resolveMediaUrl } from '@/lib/webhooks/ssrf';
 
 /** Marks a resolved target as a WhatsApp LID rather than a phone number. */
 const LID_PREFIX = 'lid:';
@@ -257,14 +258,24 @@ export function createMbowazapTransport(
 
     sendText: (opts) => send(opts, { kind: 'text', text: opts.text }),
 
-    sendMedia: (opts) =>
-      send(opts, {
+    async sendMedia(opts) {
+      // The gateway downloads this from inside its network and forwards it.
+      const mediaUrl = await resolveMediaUrl(opts.link);
+      if (!mediaUrl) {
+        throw new SendMessageError(
+          'invalid_media_url',
+          'The media link must be a public http(s) address',
+          400
+        );
+      }
+      return send(opts, {
         kind: opts.kind,
-        mediaUrl: opts.link,
+        mediaUrl,
         mimeType: opts.kind === 'audio' ? audioMimeType(opts.link) : undefined,
         text: opts.caption || undefined,
         filename: opts.filename || undefined,
-      }),
+      });
+    },
 
     // No templates on a personal number: send the rendered body as text,
     // still behind the reply-only gate.

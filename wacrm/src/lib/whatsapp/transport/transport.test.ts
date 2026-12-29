@@ -12,6 +12,11 @@ import {
 import { createMetaTransport } from './meta';
 import { SendMessageError, whatsappProvider } from './index';
 
+vi.mock('@/lib/webhooks/ssrf', () => ({
+  resolveMediaUrl: async (url: string) =>
+    url.includes('internal') ? null : url,
+}));
+
 const session = '237600000001';
 const conversationId = 'conv-1';
 
@@ -204,6 +209,20 @@ describe('MboWazap transport — reply-only', () => {
 });
 
 describe('MboWazap transport — payloads', () => {
+  it('refuses a media link the gateway must not fetch', async () => {
+    const { transport, client } = transportWith(1);
+    const err = await sendError(
+      transport.sendMedia({
+        ...base,
+        to: '237699001122',
+        kind: 'document',
+        link: 'http://internal/admin',
+      })
+    );
+    expect(err).toMatchObject({ code: 'invalid_media_url', status: 400 });
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
   it('sends audio with a MIME type so ogg/opus goes out as a voice note', async () => {
     const { transport, client } = transportWith(1);
     await transport.sendMedia({

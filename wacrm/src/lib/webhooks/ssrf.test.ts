@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { isPrivateOrReservedIp, isDeliverableUrl } from './ssrf';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import {
+  isPrivateOrReservedIp,
+  isDeliverableUrl,
+  resolveMediaUrl,
+} from './ssrf';
 
 describe('isPrivateOrReservedIp', () => {
   it('flags loopback / private / link-local / CGNAT IPv4', () => {
@@ -28,6 +32,69 @@ describe('isPrivateOrReservedIp', () => {
       expect(isPrivateOrReservedIp(ip)).toBe(true);
     }
     expect(isPrivateOrReservedIp('2606:4700:4700::1111')).toBe(false);
+  });
+
+  // `new URL()` rewrites [::ffff:127.0.0.1] as [::ffff:7f00:1].
+  it('flags private IPv4 however IPv6 spells it, and other reserved ranges', () => {
+    for (const ip of [
+      '::ffff:7f00:1',
+      '::ffff:a9fe:a9fe',
+      '64:ff9b::a9fe:a9fe',
+      '2002:7f00:1::',
+      '::7f00:1',
+      'fec0::1',
+      'ff02::1',
+      '224.0.0.1',
+      '198.18.0.1',
+      '168.63.129.16',
+      'fe80::1%eth0',
+      'not-an-ip',
+    ]) {
+      expect(isPrivateOrReservedIp(ip), ip).toBe(true);
+    }
+    expect(isPrivateOrReservedIp('::ffff:808:808')).toBe(false);
+    expect(isPrivateOrReservedIp('64:ff9b::808:808')).toBe(false);
+  });
+});
+
+describe('resolveMediaUrl', () => {
+  const storage = 'http://127.0.0.1:54321';
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function answer(...responses: Response[]) {
+    const fetchSpy = vi.fn<typeof fetch>(async () => responses.shift()!);
+    vi.stubGlobal('fetch', fetchSpy);
+    return fetchSpy;
+  }
+
+  it('trusts our own storage, but nothing else on its host', async () => {
+    const fetchSpy = answer();
+    const own = `${storage}/storage/v1/object/public/chat-media/a.jpg`;
+    expect(await resolveMediaUrl(own, storage)).toBe(own);
+    expect(await resolveMediaUrl(`${storage}/rest/v1/contacts`, storage)).toBeNull();
+    expect(
+      await resolveMediaUrl(`${storage}/storage/v1/object/../../../rest/v1/x`, storage),
+    ).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('follows redirects itself and refuses one that points inwards', async () => {
+    answer(
+      new Response(null, { status: 302, headers: { location: 'https://8.8.4.4/b.jpg' } }),
+      new Response('img'),
+    );
+    expect(await resolveMediaUrl('https://8.8.8.8/a.jpg', storage)).toBe(
+      'https://8.8.4.4/b.jpg',
+    );
+
+    answer(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'http://[::ffff:169.254.169.254]/latest' },
+      }),
+    );
+    expect(await resolveMediaUrl('https://8.8.8.8/a.jpg', storage)).toBeNull();
   });
 });
 
