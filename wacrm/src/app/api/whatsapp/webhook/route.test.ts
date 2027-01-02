@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Shared, hoisted state the module mocks close over. Reset per test.
 const h = vi.hoisted(() => ({
@@ -10,6 +10,10 @@ const h = vi.hoisted(() => ({
     // Result the message upsert's .select() resolves to. A genuine insert
     // returns the row; a replayed delivery conflicts and returns [].
     messageUpsertResult: [{ id: 'msg-1' }] as { id: string }[],
+    /** Errors the next message upserts resolve with, one per call. */
+    messageUpsertErrors: [] as ({ message: string; code?: string } | null)[],
+    /** Error the whatsapp_config lookup resolves with, if any. */
+    configError: null as { message: string } | null,
     priorCustomerMsgCount: 0,
     /** Row `lookupInternalIdByMetaId` resolves for a `context.id`. */
     replyContextParent: null as { id: string } | null,
@@ -64,15 +68,17 @@ vi.mock('@supabase/supabase-js', () => ({
             select: () => ({
               eq: () =>
                 Promise.resolve({
-                  data: [
-                    {
-                      account_id: 'acc-1',
-                      user_id: 'user-1',
-                      access_token: 'enc',
-                      mirror_inbound_media: h.state.mirrorInboundMedia,
-                    },
-                  ],
-                  error: null,
+                  data: h.state.configError
+                    ? null
+                    : [
+                        {
+                          account_id: 'acc-1',
+                          user_id: 'user-1',
+                          access_token: 'enc',
+                          mirror_inbound_media: h.state.mirrorInboundMedia,
+                        },
+                      ],
+                  error: h.state.configError,
                 }),
             }),
           }
@@ -200,22 +206,25 @@ vi.mock('@supabase/supabase-js', () => ({
             update: (patch: Record<string, unknown>) => {
               h.state.messageUpdates.push(patch)
               return {
-                eq: () => ({
-                  in: (_column: string, values: string[]) => {
-                    h.state.messageUpdateFilters.push(values)
-                    return Promise.resolve({ error: null })
-                  },
-                }),
+                // Awaited directly by the media mirror's update().eq().
+                eq: () =>
+                  Object.assign(Promise.resolve({ error: null }), {
+                    in: (_column: string, values: string[]) => {
+                      h.state.messageUpdateFilters.push(values)
+                      return Promise.resolve({ error: null })
+                    },
+                  }),
               }
             },
             // Idempotent insert: upsert(...).select('id')
             upsert: (row: Record<string, unknown>, options: unknown) => {
               h.state.upsertCalls.push({ row, options })
+              const error = h.state.messageUpsertErrors.shift() ?? null
               return {
                 select: () =>
                   Promise.resolve({
-                    data: h.state.messageUpsertResult,
-                    error: null,
+                    data: error ? null : h.state.messageUpsertResult,
+                    error,
                   }),
               }
             },
@@ -372,6 +381,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key')
   h.state.messageUpsertResult = [{ id: 'msg-1' }]
+  h.state.messageUpsertErrors = []
+  h.state.configError = null
   h.state.priorCustomerMsgCount = 0
   h.state.replyContextParent = null
   h.state.conversation = { id: 'conv-1', unread_count: 0, account_id: 'acc-1' }
@@ -542,12 +553,14 @@ describe('inbound webhook: inbound media is mirrored (#466)', () => {
     expect(h.state.storageUploads[0].path).toBe(
       'account-acc-1/inbound/1234567890123456-image-1700000000.jpg',
     )
-    expect(h.state.upsertCalls[0].row).toMatchObject({
-      media_url:
-        'https://cdn.test/chat-media/account-acc-1/inbound/1234567890123456-image-1700000000.jpg',
-      // Meta's MIME type used to be discarded outright (`void mediaType`).
-      media_type: 'image/jpeg',
-    })
+    // Meta's MIME type used to be discarded outright (`void mediaType`).
+    expect(h.state.upsertCalls[0].row).toMatchObject({ media_type: 'image/jpeg' })
+    expect(h.state.messageUpdates).toEqual([
+      {
+        media_url:
+          'https://cdn.test/chat-media/account-acc-1/inbound/1234567890123456-image-1700000000.jpg',
+      },
+    ])
   })
 
   it('falls back to the proxy URL when the upload is refused', async () => {
@@ -1093,6 +1106,87 @@ describe('inbound webhook: one delivery carries several messages', () => {
       ['15551230000', 'Ada'],
       ['15559870000', 'Bob'],
     ])
+  })
+})
+
+describe('inbound webhook: messages are stored before Meta gets its 200', () => {
+  const statusOf = (res: unknown) =>
+    (res as { init?: { status?: number } }).init?.status
+  const outage = { message: 'TypeError: fetch failed', code: '' }
+  let error: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => error.mockRestore())
+
+  it('has the message in the database by the time it answers', async () => {
+    const res = await POST(inboundRequest())
+
+    expect(statusOf(res)).toBe(200)
+    expect(h.state.upsertCalls).toHaveLength(1)
+    // Engines still wait until after the response.
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+  })
+
+  it('answers without waiting for a media download', async () => {
+    await POST(
+      inboundRequest({
+        id: 'wamid.IMG9',
+        from: '15551230000',
+        timestamp: '1700000000',
+        type: 'image',
+        image: { id: '42', mime_type: 'image/jpeg' },
+      }),
+    )
+
+    expect(mockGetMediaUrl).not.toHaveBeenCalled()
+    expect(h.state.upsertCalls[0].row).toMatchObject({
+      media_url: '/api/whatsapp/media/42',
+    })
+  })
+
+  it('answers 503 when the insert fails, and the retry goes through in full', async () => {
+    h.state.messageUpsertErrors = [outage]
+
+    expect(statusOf(await runWebhook())).toBe(503)
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+
+    h.state.afterCallbacks = []
+    expect(statusOf(await runWebhook())).toBe(200)
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers 503 when the account lookup fails', async () => {
+    h.state.configError = outage
+
+    expect(statusOf(await runWebhook())).toBe(503)
+  })
+
+  it('still follows up on a stored message when another one needs the retry', async () => {
+    h.state.messageUpsertErrors = [null, outage]
+
+    const res = await runWebhook([
+      { ...TEXT_MESSAGE, id: 'wamid.STORED' },
+      { ...TEXT_MESSAGE, id: 'wamid.FAILED' },
+    ])
+
+    // The retry skips wamid.STORED as a duplicate, so this is its only chance.
+    expect(statusOf(res)).toBe(503)
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({ meta_message_id: 'wamid.STORED' }),
+      }),
+    )
+  })
+
+  it('does not make Meta retry a message the database can never accept', async () => {
+    h.state.messageUpsertErrors = [
+      { message: 'invalid input syntax', code: '22P02' },
+    ]
+
+    expect(statusOf(await runWebhook())).toBe(200)
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
   })
 })
 

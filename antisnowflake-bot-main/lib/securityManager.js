@@ -17,47 +17,51 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 1. GLOBAL TOKEN BUCKET (Max 15 messages / minute across all chats)
+// 1. TOKEN BUCKET PER NUMBER (Max 15 messages / minute across its chats)
 // ─────────────────────────────────────────────────────────────
+// WhatsApp judges each number on its own traffic, so each paired number has
+// its own allowance: one busy business must not hold up everybody else.
 const BUCKET_CAPACITY = 15;
 const REFILL_RATE_MS = 4000; // 1 token every 4 seconds = 15 tokens / minute
-let currentTokens = BUCKET_CAPACITY;
-let lastRefillTime = Date.now();
-let slotQueue = Promise.resolve();
+const sendBuckets = new Map();
 
-function refillTokens() {
+function refillTokens(bucket) {
     const now = Date.now();
-    const elapsed = now - lastRefillTime;
-    const tokensToAdd = Math.floor(elapsed / REFILL_RATE_MS);
+    const tokensToAdd = Math.floor((now - bucket.lastRefillTime) / REFILL_RATE_MS);
     if (tokensToAdd > 0) {
-        currentTokens = Math.min(BUCKET_CAPACITY, currentTokens + tokensToAdd);
-        lastRefillTime += tokensToAdd * REFILL_RATE_MS;
-        if (currentTokens === BUCKET_CAPACITY) {
-            lastRefillTime = now;
+        bucket.tokens = Math.min(BUCKET_CAPACITY, bucket.tokens + tokensToAdd);
+        bucket.lastRefillTime += tokensToAdd * REFILL_RATE_MS;
+        if (bucket.tokens === BUCKET_CAPACITY) {
+            bucket.lastRefillTime = now;
         }
     }
 }
 
 /**
- * Ensures global dispatch rate does not exceed 15 messages/minute.
- * Serialized so concurrent callers cannot all fire simultaneously after one sleep.
+ * Ensures one number does not send more than 15 messages/minute.
+ * Serialized per number so concurrent callers cannot all fire simultaneously after one sleep.
  */
-function acquireGlobalSendSlot() {
-    const next = slotQueue.then(async () => {
-        refillTokens();
-        if (currentTokens > 0) {
-            currentTokens--;
+function acquireSendSlot(session) {
+    let bucket = sendBuckets.get(session);
+    if (!bucket) {
+        bucket = { tokens: BUCKET_CAPACITY, lastRefillTime: Date.now(), queue: Promise.resolve() };
+        sendBuckets.set(session, bucket);
+    }
+    const next = bucket.queue.then(async () => {
+        refillTokens(bucket);
+        if (bucket.tokens > 0) {
+            bucket.tokens--;
             return;
         }
 
-        const elapsed = Date.now() - lastRefillTime;
+        const elapsed = Date.now() - bucket.lastRefillTime;
         const waitTime = Math.max(250, REFILL_RATE_MS - elapsed);
-        console.log(chalk.yellow(`[TokenBucket] ⏳ Global bucket exhausted. Pacing message by ${(waitTime / 1000).toFixed(1)}s...`));
+        console.log(chalk.yellow(`[TokenBucket] ⏳ ${session} reached its send limit. Pacing message by ${(waitTime / 1000).toFixed(1)}s...`));
         await new Promise(resolve => setTimeout(resolve, waitTime));
-        refillTokens();
-        currentTokens = Math.max(0, currentTokens - 1);
+        refillTokens(bucket);
+        bucket.tokens = Math.max(0, bucket.tokens - 1);
     });
-    slotQueue = next.catch(() => {});
+    bucket.queue = next.catch(() => {});
     return next;
 }
 
@@ -499,7 +503,7 @@ async function recordBotResponse(sock, senderId, senderName, activeSettings) {
 module.exports = {
     processSecurityCheck,
     recordBotResponse,
-    acquireGlobalSendSlot,
+    acquireSendSlot,
     isContactOptedOut,
     registerOptOut,
     createOptOutManager,

@@ -205,7 +205,8 @@ list rows above).
 
 Read or update one contact. Scopes: `contacts:read` / `contacts:write`.
 `PATCH` updates only the fields you send (`name`, `email`, `company`);
-pass `tags` (an array of tag names) to replace the contact's tags. A
+pass `tags` (an array of tag names) to replace the contact's tags. An
+opt-out tag ("Opted out") always stays: it can only be removed in the CRM. A
 contact in another account returns `404`.
 
 ### `GET /api/v1/conversations`

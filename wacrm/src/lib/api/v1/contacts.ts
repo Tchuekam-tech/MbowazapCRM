@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
+import { isOptOutTagName } from '@/lib/contacts/opt-out';
 import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
 import { addContactTagAndDispatch } from '@/lib/contacts/tag-events';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
@@ -163,6 +164,10 @@ export async function findOrCreateContact(
  * account (it loads them all for case-insensitive matching), so the
  * desired set must be derived from the *requested* names only, never
  * from the map's values (#560).
+ *
+ * An opt-out tag is never removed here. An integration replacing tags from
+ * its own copy rarely knows the customer wrote STOP, and dropping the tag
+ * would put them back on every campaign. Only a person in the CRM can.
  */
 export async function setContactTags(
   db: SupabaseClient,
@@ -204,7 +209,19 @@ export async function setContactTags(
   );
 
   const toAdd = [...desired].filter((id) => !existing.has(id));
-  const toRemove = [...existing].filter((id) => !desired.has(id));
+  let toRemove = [...existing].filter((id) => !desired.has(id));
+  if (toRemove.length > 0) {
+    // Not from `tagIdByKey`: it is empty when the request clears all tags.
+    const { data: named, error } = await db
+      .from('tags')
+      .select('id, name')
+      .in('id', toRemove);
+    if (error) throw new ContactError('Failed to read contact tags', 500);
+    const keep = new Set(
+      (named ?? []).filter((t) => isOptOutTagName(t.name)).map((t) => t.id)
+    );
+    toRemove = toRemove.filter((id) => !keep.has(id));
+  }
 
   if (toRemove.length > 0) {
     const { error } = await db

@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const sessionManager = require('../lib/sessionManager');
 const bridgeState = require('../lib/bridge/state');
+const { acquireSendSlot } = require('../lib/securityManager');
 const { handleMessages, handleGroupParticipantUpdate, resetAntiBanState } = require('../main');
 
 const OWNER = '237600000900';
@@ -105,4 +106,22 @@ test('a Tally client nobody talked to goes to the operator, never to another bus
     assert.equal(sessionManager.findSocketForClient('237600000999'), owner);
     sessionManager.deleteSocket(OWNER);
     assert.equal(sessionManager.findSocketForClient('237600000999'), null);
+});
+
+test('a busy number uses up its own send allowance, not everybody else\'s', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    for (let i = 0; i < 15; i++) await acquireSendSlot('busy-number');
+    let sent = false;
+    const sixteenth = acquireSendSlot('busy-number').then(() => { sent = true; });
+    await settle();
+    assert.equal(sent, false, 'the limit still protects the busy number');
+
+    // Resolves without any time passing.
+    await acquireSendSlot('quiet-number');
+    assert.equal(sent, false);
+
+    t.mock.timers.tick(4000);
+    await sixteenth;
 });

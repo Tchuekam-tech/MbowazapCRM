@@ -38,7 +38,7 @@ This codebase incorporates a comprehensive multi-layered defense matrix designed
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18.x or 20.x
+- Node.js 24 LTS (22 also works)
 - Active WhatsApp Business or Personal account
 
 ### Installation
