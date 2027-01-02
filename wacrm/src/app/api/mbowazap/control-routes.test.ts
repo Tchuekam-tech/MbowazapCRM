@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
       role: 'admin',
       account: { id: 'acct-1', name: 'Acme Corp' },
     },
+    admin: null as unknown as { from: (table: string) => unknown },
     clientMock: {
       getSession: vi.fn(),
       getPairing: vi.fn(),
@@ -68,6 +69,8 @@ vi.mock('@/lib/auth/account', () => ({
     });
   },
 }));
+
+vi.mock('@/lib/flows/admin-client', () => ({ supabaseAdmin: () => h.admin }));
 
 vi.mock('@/lib/mbowazap/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/mbowazap/client')>();
@@ -238,7 +241,13 @@ describe('MboWazap Gateway Control Routes', () => {
         };
       },
     };
-    h.accountContext.supabase = mockSupabase;
+    h.admin = mockSupabase;
+    // What the database allows a signed-in member (migration 063): reading.
+    h.accountContext.supabase = {
+      from: (table: string) => ({
+        select: (mockSupabase.from(table) as { select: unknown }).select,
+      }),
+    };
 
     vi.clearAllMocks();
     h.clientMock.cancelPairing.mockResolvedValue({ cancelled: true });
@@ -776,6 +785,26 @@ describe('MboWazap Gateway Control Routes', () => {
       expect(storedConfig?.mbowazap_session).toBe('237699887766');
     });
 
+    it('never claims a number that is merely live on the gateway for someone else', async () => {
+      const ref = '00000000-0000-4000-8000-000000000001';
+      storedConfig = {
+        ...storedConfig,
+        mbowazap_state: 'pairing',
+        mbowazap_session: '237600000009',
+        updated_at: new Date().toISOString(),
+      };
+      h.clientMock.getPairing.mockRejectedValue(
+        new MbowazapBridgeError('not_found', 'unknown pairing', 404)
+      );
+      h.clientMock.getSession.mockResolvedValue({ session: '237600000009', status: 'connected' });
+
+      const res = await getPoll(
+        new NextRequest(`http://localhost/api/mbowazap/poll?ref=${ref}`)
+      );
+      expect((await res.json()).connected).toBe(false);
+      expect(storedConfig?.mbowazap_state).toBe('pairing');
+    });
+
     it('surfaces bot failure immediately and releases the DB reservation', async () => {
       const REF = '00000000-0000-4000-8000-000000000010';
       storedConfig = {
@@ -903,6 +932,23 @@ describe('MboWazap Gateway Control Routes', () => {
       expect(json.disconnected).toBe(true);
       expect(h.clientMock.logout).toHaveBeenCalledWith('237653683174');
       expect(storedConfig?.mbowazap_state).toBe('disconnected');
+      expect(storedConfig?.mbowazap_session).toBeNull();
+    });
+
+    it('cancels a pairing in flight instead of logging out whoever owns the typed number', async () => {
+      const pairingRef = '00000000-0000-4000-8000-000000000001';
+      storedConfig = {
+        ...storedConfig,
+        mbowazap_state: 'pairing',
+        mbowazap_session: '237600000009',
+      };
+      expect((await postDisconnect()).status).toBe(200);
+      expect(h.clientMock.logout).not.toHaveBeenCalled();
+      expect(h.clientMock.cancelPairing).toHaveBeenCalledWith({
+        method: 'code',
+        phone: '237600000009',
+        pairingRef,
+      });
       expect(storedConfig?.mbowazap_session).toBeNull();
     });
 

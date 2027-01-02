@@ -18,7 +18,7 @@ MboWazapCRM consists of two separate runtime services:
 - `SUPABASE_SERVICE_ROLE_KEY` — **Required** (set directly in Railway Variables; needed for `/api/mbowazap/events`, webhooks, and RLS-bypassing automation writes)
 - `ENCRYPTION_KEY` — 64-char hex key (`openssl rand -hex 32`)
 - `NEXT_PUBLIC_SITE_URL` — Public HTTPS URL (`https://<your-crm-domain>`)
-- `NEXT_PUBLIC_APP_LOCALE` — Default locale (`en`, `es`, `ko`, or `pt`)
+- `NEXT_PUBLIC_APP_LOCALE` — Default locale (`en`, `es`, `fr`, `ko`, or `pt`)
 - `MBOWAZAP_SECRET` — Shared HMAC secret (must match `mbowazap-bot`)
 - `MBOWAZAP_BOT_URL` — Private Railway internal URL for the bot (`http://mbowazap-bot.railway.internal:8080`)
 - `GEMINI_API_KEY` and `AI_MANAGED_MONTHLY_LIMIT` — Offer your AI key to businesses without one, capped at this many AI calls per business per month. Use a plain whole number such as `500`; empty or anything else means not offered, and only the accounts in `MBOWAZAP_DAVILA_ACCOUNT_IDS` use your key. There is no overall cap across businesses. Apply migration `062_managed_ai_quota.sql` first
@@ -51,6 +51,7 @@ Apply the latest migrations in Supabase SQL Editor:
 - `wacrm/supabase/migrations/060_broadcast_delivery_lease.sql` (stops a broadcast being resumed while it is still sending)
 - `wacrm/supabase/migrations/061_atomic_graph_saves.sql` (saves automations and flows in one transaction)
 - `wacrm/supabase/migrations/062_managed_ai_quota.sql` (adds the monthly allowance for businesses on your AI key)
+- `wacrm/supabase/migrations/063_tenant_reference_hardening.sql` (stops a workspace claiming another one's WhatsApp number or contacts, and lets contacts with linked deals be deleted). **Deploy the CRM first, then apply it**: older CRM builds cannot save a WhatsApp connection once it is in place
 
 ## 3. Always-Up & Ultra-Fast Server Hardening
 
@@ -63,7 +64,7 @@ Apply the latest migrations in Supabase SQL Editor:
 - CRM login UI: open `https://<your-crm-domain>/` -> redirects to `/login` with `Cache-Control: private, no-store`
 - Bot internal bridge reachability: check `Settings -> MboWazap (Bot)` in the signed-in CRM dashboard.
 
-## 4. Client Delivery & Go-Live Checklist
+## 5. Client Delivery & Go-Live Checklist
 
 1. **Supabase Service Role Key**: Set `SUPABASE_SERVICE_ROLE_KEY` in Railway (`MbowazapCRM` service -> Variables). Until set, `/api/mbowazap/events` and `/api/mbowazap/media` intentionally fail safe with HTTP `503` so `mbowazap-bot` keeps events queued on `/app/data` without data loss.
 2. **Database RLS Migration**: Run `wacrm/supabase/migrations/047_mbowazap_events_rls.sql` in the Supabase SQL Editor to enforce RLS on `mbowazap_events`.

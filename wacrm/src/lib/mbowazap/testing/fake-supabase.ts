@@ -138,6 +138,8 @@ export class FakeDb {
       from: (table: string) => new FakeQuery(this, table),
       rpc: async (name: string, args: Row) => {
         this.rpcCalls.push({ name, args });
+        const failure = this.takeFailure('rpc', name);
+        if (failure) return { data: null, error: failure };
         const handler = this.options.rpc?.[name];
         const error = handler ? handler(args, this) : null;
         return { data: null, error };
@@ -392,7 +394,7 @@ export function wacrmFakeDb(now: () => number = Date.now): FakeDb {
       { table: 'flow_runs', column: 'contact_id', references: 'contacts', onDelete: 'set null' },
       { table: 'notifications', column: 'contact_id', references: 'contacts', onDelete: 'set null' },
       { table: 'messages', column: 'conversation_id', references: 'conversations', onDelete: 'cascade' },
-      { table: 'deals', column: 'conversation_id', references: 'conversations', onDelete: 'restrict' },
+      { table: 'deals', column: 'conversation_id', references: 'conversations', onDelete: 'set null' },
       { table: 'message_reactions', column: 'conversation_id', references: 'conversations', onDelete: 'cascade' },
       { table: 'flow_runs', column: 'conversation_id', references: 'conversations', onDelete: 'set null' },
       { table: 'notifications', column: 'conversation_id', references: 'conversations', onDelete: 'cascade' },

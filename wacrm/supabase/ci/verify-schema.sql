@@ -269,6 +269,35 @@ BEGIN
     RAISE EXCEPTION 'managed AI quota missing or mis-privileged — migration 062 did not apply';
   END IF;
 
+  -- 063. Members must not be able to claim somebody else's WhatsApp number,
+  -- nor point their records at another workspace's contacts.
+  IF has_table_privilege('authenticated', 'public.whatsapp_config', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.whatsapp_config', 'DELETE')
+     OR has_column_privilege('authenticated', 'public.whatsapp_config', 'mbowazap_session', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.whatsapp_config', 'phone_number_id', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.whatsapp_config', 'mirror_inbound_media', 'UPDATE')
+     OR NOT has_table_privilege('service_role', 'public.whatsapp_config', 'UPDATE') THEN
+    RAISE EXCEPTION 'whatsapp_config is writable by members — migration 063 did not apply';
+  END IF;
+
+  IF (SELECT count(*) FROM pg_policies
+      WHERE schemaname = 'public'
+        AND (tablename, policyname) IN (
+          ('conversations', 'conversations_insert'), ('conversations', 'conversations_update'),
+          ('contact_notes', 'contact_notes_insert'), ('contact_notes', 'contact_notes_update'),
+          ('contact_tags', 'contact_tags_modify'),
+          ('deals', 'deals_insert'), ('deals', 'deals_update'))
+        AND with_check LIKE '%contacts c%') <> 7 THEN
+    RAISE EXCEPTION 'cross-workspace references are not checked — migration 063 did not apply';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'deals_conversation_id_fkey' AND confdeltype = 'n'
+  ) THEN
+    RAISE EXCEPTION 'deals still block deleting a contact — migration 063 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
