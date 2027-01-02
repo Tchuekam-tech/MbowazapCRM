@@ -5,6 +5,7 @@
 // `mbowazap_pairing_ref` token while a pairing is in flight.
 // ============================================================
 
+import { effectiveBrain } from './davila';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** Who answers customers: Davila on the bot, or wacrm's Flows / AI. */
@@ -43,7 +44,7 @@ function toAccount(row: ConfigRow): MbowazapAccount {
     accountId: row.account_id,
     ownerUserId: row.user_id,
     session: row.mbowazap_session,
-    brain: row.mbowazap_brain === 'wacrm' ? 'wacrm' : 'tchuekbot',
+    brain: effectiveBrain(row.account_id, row.mbowazap_brain),
   };
 }
 

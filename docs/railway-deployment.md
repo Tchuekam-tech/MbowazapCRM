@@ -21,6 +21,7 @@ MboWazapCRM consists of two separate runtime services:
 - `NEXT_PUBLIC_APP_LOCALE` — Default locale (`en`, `es`, `ko`, or `pt`)
 - `MBOWAZAP_SECRET` — Shared HMAC secret (must match `mbowazap-bot`)
 - `MBOWAZAP_BOT_URL` — Private Railway internal URL for the bot (`http://mbowazap-bot.railway.internal:8080`)
+- `MBOWAZAP_DAVILA_ACCOUNT_IDS` — Account ids (comma separated) allowed to use Davila, which sells the platform owner's own packs. Other accounts reply with their own CRM AI
 
 ### `mbowazap-bot` (TchuekBot Baileys Gateway)
 - `PORT=8080`

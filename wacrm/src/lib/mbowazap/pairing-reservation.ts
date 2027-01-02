@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MbowazapBridgeError } from './client';
+import { brainForPairing } from './davila';
 
 export const PAIRING_TTL_MS = 120_000;
 export type PairingConfig = Record<string, unknown> & {
@@ -45,7 +46,7 @@ export async function reservePairing(
     status: 'disconnected',
     mbowazap_session: phone,
     mbowazap_display_name: null,
-    mbowazap_brain: 'tchuekbot',
+    mbowazap_brain: brainForPairing(accountId, previous),
     updated_at: new Date(now).toISOString(),
   };
   // Compare-and-swap prevents two tabs replacing one another after both read

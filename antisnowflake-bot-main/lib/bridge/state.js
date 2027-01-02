@@ -341,12 +341,24 @@ function createBridgeState({
         return path.join(sessionsDir, `${session}.json`);
     }
 
-    /** Davila answers by default; wacrm turns it off when it becomes the brain. */
+    /**
+     * Davila sells the platform owner's own packs. Beside wacrm, a number that
+     * is not the owner's stays quiet until wacrm turns Davila on for it.
+     */
+    function davilaByDefault(session) {
+        if (!String(process.env.MBOWAZAP_SECRET || '').trim()) return true;
+        return session === String(process.env.OWNER_NUMBER || '').replace(/[^0-9]/g, '');
+    }
+
+    /** wacrm's stored choice, else the default above. */
     function isDavilaEnabled(session) {
         if (!SESSION_PATTERN.test(String(session))) return true;
         if (!davilaCache.has(session)) {
             const settings = readJson(sessionFile(session), {});
-            davilaCache.set(session, settings.davila !== false);
+            davilaCache.set(
+                session,
+                typeof settings.davila === 'boolean' ? settings.davila : davilaByDefault(session)
+            );
         }
         return davilaCache.get(session);
     }

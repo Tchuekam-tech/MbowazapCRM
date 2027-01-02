@@ -165,3 +165,24 @@ test('multi-tenant isolation: pauses, Davila runs, and LID mappings are scoped p
     assert.equal(runA.cancelled, true);
     assert.equal(runB.cancelled, false);
 });
+
+test('beside wacrm, only the owner number gets Davila before wacrm chooses', (t) => {
+    const saved = { secret: process.env.MBOWAZAP_SECRET, owner: process.env.OWNER_NUMBER };
+    t.after(() => {
+        for (const [key, value] of [['MBOWAZAP_SECRET', saved.secret], ['OWNER_NUMBER', saved.owner]]) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    process.env.MBOWAZAP_SECRET = 'x'.repeat(32);
+    process.env.OWNER_NUMBER = '+237 600 000 001';
+    const state = createBridgeState({
+        dir: fs.mkdtempSync(path.join(os.tmpdir(), 'davila-default-')),
+        getAllSockets: () => new Map(),
+    });
+
+    assert.equal(state.isDavilaEnabled('237600000001'), true);
+    assert.equal(state.isDavilaEnabled('237600000002'), false);
+    state.setDavilaEnabled('237600000002', true);
+    assert.equal(state.isDavilaEnabled('237600000002'), true);
+});

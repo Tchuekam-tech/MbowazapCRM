@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
+import { effectiveBrain } from '@/lib/mbowazap/davila';
 import {
   createMbowazapClient,
   MbowazapBridgeError,
@@ -65,8 +66,9 @@ export async function GET() {
         ? (config.mbowazap_state ?? 'disconnected')
         : 'disconnected',
       displayName: isMbowazap ? (config.mbowazap_display_name ?? null) : null,
-      brain:
-        isMbowazap && config.mbowazap_brain === 'wacrm' ? 'wacrm' : 'tchuekbot',
+      brain: isMbowazap
+        ? effectiveBrain(ctx.accountId, config.mbowazap_brain)
+        : 'tchuekbot',
       connectedAt: isMbowazap ? (config.connected_at ?? null) : null,
       lastEventAt: isMbowazap ? (config.mbowazap_last_event_at ?? null) : null,
       live,
