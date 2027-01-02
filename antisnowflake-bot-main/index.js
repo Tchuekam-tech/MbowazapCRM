@@ -375,6 +375,16 @@ function waitForPairingReady(sock, timeoutMs) {
 /**
  * Handles reconnect schedule per business phone number with production resilience
  */
+/**
+ * A quick retry suits a one-off hiccup. When the same failure keeps coming back,
+ * return null so scheduleReconnect uses its exponential backoff instead of
+ * hammering WhatsApp every few seconds forever (which gets numbers restricted).
+ */
+function firstRetries(phoneNumber, delayMs) {
+    const attempts = reconnectAttemptsMap.get(sessionManager.normalizeSessionKey(phoneNumber)) || 0;
+    return attempts < 3 ? delayMs : null;
+}
+
 function scheduleReconnect(phoneNumber, delayOverride = null) {
     if (phoneNumber === 'temp_qr') return; // Ephemeral QR socket doesn't auto-reconnect
     const key = sessionManager.normalizeSessionKey(phoneNumber);
@@ -414,41 +424,12 @@ function scheduleReconnect(phoneNumber, delayOverride = null) {
  */
 function verifyAndRestoreSession(phoneNumber) {
     const sessionDir = path.join(SESSIONS_ROOT, phoneNumber);
-    const mainCreds = path.join(sessionDir, 'creds.json');
-    const backupCreds = path.join(sessionDir, 'creds.json.bak');
-
-    function isValidCreds(content) {
-        if (!content || content.length < 10) return false;
-        try {
-            const creds = JSON.parse(content);
-            return !!(creds && typeof creds === 'object' && (creds.registered || creds.account || creds.noiseKey));
-        } catch (_) {
-            return false;
-        }
-    }
-
-    if (fs.existsSync(mainCreds)) {
-        try {
-            const content = fs.readFileSync(mainCreds, 'utf8').trim();
-            if (isValidCreds(content)) {
-                return; // Valid primary credentials
-            }
-            throw new Error('creds.json is empty, corrupted, or missing required Baileys fields');
-        } catch (e) {
-            console.warn(chalk.yellow(`[session] [${phoneNumber}] Corrupted primary creds (${e.message}). Checking backup...`));
-            if (fs.existsSync(backupCreds)) {
-                try {
-                    const bakContent = fs.readFileSync(backupCreds, 'utf8').trim();
-                    if (isValidCreds(bakContent)) {
-                        fs.copyFileSync(backupCreds, mainCreds);
-                        console.log(chalk.green(`[session] [${phoneNumber}] ✅ Successfully restored creds from creds.json.bak!`));
-                        return;
-                    }
-                } catch (_) {}
-            }
-            console.warn(chalk.red(`[session] [${phoneNumber}] No valid backup creds found. Cleaning corrupted session directory...`));
-            try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (_) {}
-        }
+    const outcome = sessionManager.restoreSessionCreds(sessionDir);
+    if (outcome === 'restored') {
+        console.log(chalk.green(`[session] [${phoneNumber}] ✅ Restored corrupted creds.json from creds.json.bak`));
+    } else if (outcome === 'corrupt') {
+        console.warn(chalk.red(`[session] [${phoneNumber}] creds.json is corrupted and has no valid backup. Cleaning the session directory...`));
+        try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (_) {}
     }
 }
 
@@ -1013,7 +994,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
             // 2. CONFLICT (Code 440) - Another client connected or socket duplicated
             if (statusCode === 440 || statusCode === DisconnectReason.connectionReplaced) {
                 console.log(chalk.red(`⚠️ [reconnect] [${phoneNumber}] Conflict / Stream Replaced (440). Pacing restart by 8s...`));
-                scheduleReconnect(phoneNumber, 8000);
+                scheduleReconnect(phoneNumber, firstRetries(phoneNumber, 8000));
                 return;
             }
 
@@ -1063,7 +1044,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
             if (statusCode === DisconnectReason.badSession || statusCode === 500) {
                 if (/stream errored/i.test(reason)) {
                     console.warn(chalk.yellow(`[reconnect] [${phoneNumber}] Transient stream error (500: ${reason}). Reconnecting in 3s without altering credentials...`));
-                    scheduleReconnect(phoneNumber, 3000);
+                    scheduleReconnect(phoneNumber, firstRetries(phoneNumber, 3000));
                     return;
                 }
                 console.warn(chalk.yellow(`[reconnect] [${phoneNumber}] Bad session detected (500). Checking backup credentials...`));
@@ -1072,8 +1053,8 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
                 if (fs.existsSync(backupCreds)) {
                     try {
                         fs.copyFileSync(backupCreds, mainCreds);
-                        console.log(chalk.green(`[reconnect] [${phoneNumber}] Restored creds from backup. Retrying in 2s...`));
-                        scheduleReconnect(phoneNumber, 2000);
+                        console.log(chalk.green(`[reconnect] [${phoneNumber}] Restored creds from backup. Retrying...`));
+                        scheduleReconnect(phoneNumber, firstRetries(phoneNumber, 2000));
                         return;
                     } catch (_) {}
                 }
@@ -1124,16 +1105,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
         try { 
             await saveCreds(); 
             // Automatically keep verified backup of creds.json
-            const mainCreds = path.join(sessionDir, 'creds.json');
-            const backupCreds = path.join(sessionDir, 'creds.json.bak');
-            if (fs.existsSync(mainCreds)) {
-                try {
-                    const raw = fs.readFileSync(mainCreds, 'utf8');
-                    if (raw.length > 10) {
-                        fs.writeFileSync(backupCreds, raw, 'utf8');
-                    }
-                } catch (_) {}
-            }
+            sessionManager.backupSessionCreds(sessionDir);
         } catch (e) {
             console.error(`[creds] [${phoneNumber}] Error saving creds:`, e.message);
         }
@@ -1165,6 +1137,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
 
     XeonBotInc.ev.on('call', async (calls) => {
         try {
+            if (!bridgeState.isChatBotEnabledForSocket(XeonBotInc)) return;
             const { handleIncomingCall } = require('./commands/anticall');
             const list = Array.isArray(calls) ? calls : [calls];
             for (const call of list) {
@@ -1313,6 +1286,12 @@ module.exports = { startXeonBotInc, requestPairingCodeForNumber, cancelReconnect
                 if (!fs.statSync(folderPath).isDirectory()) continue;
                 
                 const credsFile = path.join(folderPath, 'creds.json');
+                // A crash while creds.json was being written leaves it truncated.
+                // Heal it from the backup first: the cleanup below deletes the
+                // whole folder, backup included, and the business has to re-pair.
+                if (sessionManager.restoreSessionCreds(folderPath) === 'restored') {
+                    console.log(chalk.green(`[boot] Restored ${folder} from creds.json.bak`));
+                }
                 if (fs.existsSync(credsFile)) {
                     try {
                         const raw = fs.readFileSync(credsFile, 'utf8').trim();
@@ -1367,6 +1346,7 @@ module.exports = { startXeonBotInc, requestPairingCodeForNumber, cancelReconnect
                         loadedCount++;
                     } catch (sessionErr) {
                         console.error(chalk.red(`[Boot] Failed to resume session ${folder}:`), sessionErr?.message || sessionErr);
+                        scheduleReconnect(folder);
                     }
                 }
             }

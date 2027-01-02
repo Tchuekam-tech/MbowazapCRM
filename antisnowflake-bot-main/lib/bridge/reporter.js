@@ -327,6 +327,12 @@ function createReporter({
     const davilaSentMap = new Map(); // msgId -> expiresAt
     const selfIdentities = new Map(); // session -> { sock, selfPhone, selfLid }
 
+    // wacrm de-duplicates event ids forever. Events that can legitimately happen
+    // again (a second opt-out, un-pausing twice) need an id per occurrence; retries
+    // are safe because the id is stamped once and stored with the batch.
+    let occurrences = 0;
+    const occurrence = () => `${now()}.${++occurrences}`;
+
     function cleanSelfDigits(jid) {
         const digits = String(jid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
         return digits || undefined;
@@ -484,7 +490,10 @@ function createReporter({
             const r = inspected.reaction;
             const targetId = r.key?.id;
             if (targetId) {
-                const eventId = deterministicEventId(session, 'reaction', `${targetId}:${isFromMe}:${r.text || 'cleared'}`);
+                // Keyed by the reaction message itself. wacrm de-duplicates event
+                // ids forever, so an id built from target + emoji would swallow
+                // the second 👍 after the customer removed the first one.
+                const eventId = deterministicEventId(session, 'reaction', messageId);
                 getClient()?.emit(
                     session,
                     'reaction',
@@ -633,29 +642,36 @@ function createReporter({
     }
 
     /**
-     * Report a reaction event.
+     * Report a reaction from Baileys' `messages.reaction`, whose items are
+     * { key: the message reacted to, reaction: { text, key: the reaction message } }.
+     * Shares its event id with the copy seen in messages.upsert, so wacrm stores it once.
      */
     function reportReaction(session, reactionUpdate) {
         if (!SESSION_PATTERN.test(String(session))) return;
         if (!reactionUpdate || !reactionUpdate.key) return;
         if (!isDirectChat(reactionUpdate.key.remoteJid)) return;
 
-        const targetId = reactionUpdate.reaction?.key?.id || reactionUpdate.key.id;
+        const targetId = reactionUpdate.key.id;
+        const reactionKey = reactionUpdate.reaction?.key;
+        if (!targetId || !reactionKey?.id) return;
         const chat = enrichChat(
             session,
-            extractChatRef(reactionUpdate.key.remoteJid, reactionUpdate.key.participant, null, extraJidsForMessageKey(reactionUpdate.key))
+            extractChatRef(reactionUpdate.key.remoteJid, null, null, [
+                reactionKey.remoteJid,
+                ...extraJidsForMessageKey(reactionKey),
+            ])
         );
         if (!chat.phone && !chat.lid) return;
 
         const emoji = reactionUpdate.reaction?.text ?? '';
-        const fromMe = Boolean(reactionUpdate.reaction?.key?.fromMe ?? reactionUpdate.key.fromMe);
-        const eventId = deterministicEventId(session, 'reaction', `${targetId}:${fromMe}:${emoji || 'cleared'}`);
+        const fromMe = Boolean(reactionKey.fromMe);
+        const eventId = deterministicEventId(session, 'reaction', reactionKey.id);
 
         getClient()?.emit(
             session,
             'reaction',
             {
-                id: reactionUpdate.key.id || targetId,
+                id: reactionKey.id,
                 chat,
                 targetId,
                 emoji,
@@ -699,7 +715,13 @@ function createReporter({
         if (!chat?.phone && !chat?.lid) return;
 
         const key = chat.phone || chat.lid;
-        const eventId = deterministicEventId(session, 'deal.closed', `${key}:${deal.externalDealId || deal.pack || 'closed'}`);
+        // An external order id names one sale for good; without one, the same pack
+        // can be bought again (wacrm ignores a second win shortly after the first).
+        const eventId = deterministicEventId(
+            session,
+            'deal.closed',
+            `${key}:${deal.externalDealId || `${deal.pack || 'closed'}:${occurrence()}`}`
+        );
 
         const payload = { chat };
         if (deal.pack) payload.pack = String(deal.pack).slice(0, 64);
@@ -727,7 +749,7 @@ function createReporter({
 
         const key = chat.phone || chat.lid;
         const factsHash = crypto.createHash('sha256').update(JSON.stringify(cleanFacts)).digest('hex').slice(0, 16);
-        const eventId = deterministicEventId(session, 'contact.facts', `${key}:${factsHash}`);
+        const eventId = deterministicEventId(session, 'contact.facts', `${key}:${factsHash}:${occurrence()}`);
 
         getClient()?.emit(session, 'contact.facts', { chat, facts: cleanFacts }, eventId);
     }
@@ -783,7 +805,7 @@ function createReporter({
         if (!chat?.phone && !chat?.lid) return;
 
         const key = chat.phone || chat.lid;
-        const eventId = deterministicEventId(session, 'contact.opted_out', key);
+        const eventId = deterministicEventId(session, 'contact.opted_out', `${key}:${occurrence()}`);
         getClient()?.emit(session, 'contact.opted_out', { chat }, eventId);
     }
 
@@ -795,7 +817,7 @@ function createReporter({
         if (!chat?.phone && !chat?.lid) return;
 
         const key = chat.phone || chat.lid;
-        const eventId = deterministicEventId(session, 'ai.paused', `${key}:${until ?? 'unpaused'}`);
+        const eventId = deterministicEventId(session, 'ai.paused', `${key}:${until ?? 'unpaused'}:${occurrence()}`);
         getClient()?.emit(session, 'ai.paused', { chat, until: until ?? null }, eventId);
     }
 

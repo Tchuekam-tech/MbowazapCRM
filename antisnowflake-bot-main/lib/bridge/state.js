@@ -346,8 +346,18 @@ function createBridgeState({
      * is not the owner's stays quiet until wacrm turns Davila on for it.
      */
     function davilaByDefault(session) {
-        if (!String(process.env.MBOWAZAP_SECRET || '').trim()) return true;
-        return session === String(process.env.OWNER_NUMBER || '').replace(/[^0-9]/g, '');
+        if (!isCrmMode()) return true;
+        return session === ownerSession();
+    }
+
+    function isCrmMode() {
+        return Boolean(
+            String(process.env.MBOWAZAP_SECRET || process.env.MBOWAZAP_SHARED_SECRET || '').trim()
+        );
+    }
+
+    function ownerSession() {
+        return String(process.env.OWNER_NUMBER || '').replace(/[^0-9]/g, '');
     }
 
     /** wacrm's stored choice, else the default above. */
@@ -380,6 +390,23 @@ function createBridgeState({
     function isDavilaEnabledForSocket(sock) {
         const session = sessionKeyForSocket(sock);
         return session ? isDavilaEnabled(session) : true;
+    }
+
+    /**
+     * May the chat-command bot (.menu, .sudo, .update, group notices, call
+     * rejection…) act on this session?
+     *
+     * Its settings and its owner/sudo rights are shared by the whole process, so
+     * behind a CRM it runs only for the operator: OWNER_NUMBER, or a number the
+     * CRM gave to Davila. A customer's own number is a plain inbox there — their
+     * phone must not count as "owner", and nobody writing to them should reach a
+     * bot they never asked for. Standalone, every session is the operator's.
+     */
+    function isChatBotEnabledForSocket(sock) {
+        if (!isCrmMode()) return true;
+        const session = sessionKeyForSocket(sock);
+        if (!session) return false;
+        return session === ownerSession() || isDavilaEnabled(session);
     }
 
     // "session:contact" (or unscoped "contact") -> Set of { abort, stopPresence, cancelled: boolean }.
@@ -532,6 +559,7 @@ function createBridgeState({
         setDavilaEnabled,
         sessionKeyForSocket,
         isDavilaEnabledForSocket,
+        isChatBotEnabledForSocket,
         setContactPause,
         getContactPause,
         isContactPaused,

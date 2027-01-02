@@ -177,7 +177,7 @@ test('beside wacrm, only the owner number gets Davila before wacrm chooses', (t)
     process.env.MBOWAZAP_SECRET = 'x'.repeat(32);
     process.env.OWNER_NUMBER = '+237 600 000 001';
     const state = createBridgeState({
-        dir: fs.mkdtempSync(path.join(os.tmpdir(), 'davila-default-')),
+        baseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'davila-default-')),
         getAllSockets: () => new Map(),
     });
 

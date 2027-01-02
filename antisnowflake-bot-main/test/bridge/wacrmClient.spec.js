@@ -230,6 +230,36 @@ test('uploadMedia sends signed raw bytes with a strictly encoded query', async (
     await assert.rejects(client.uploadMedia(SESSION, Buffer.alloc(0)), /empty/);
 });
 
+test('uploadMedia retries an unavailable wacrm with a fresh signature, never a refusal', async (t) => {
+    const calls = [];
+    const answers = [];
+    const client = makeClient(t, 'https://crm.example.com', tempFiles(), {
+        mediaRetryDelaysMs: [1, 1],
+        fetchImpl: async (_url, init) => {
+            calls.push(init.headers[Object.keys(init.headers).find((h) => /nonce/i.test(h))]);
+            const answer = answers.shift();
+            if (answer instanceof Error) throw answer;
+            return new Response(JSON.stringify(answer.body || {}), { status: answer.status });
+        },
+    });
+    const upload = () => client.uploadMedia(SESSION, Buffer.from('img'), { mimeType: 'image/jpeg' });
+
+    answers.push(new Error('ECONNREFUSED'), { status: 503 }, { status: 200, body: { ok: true, url: 'https://x/a.jpg' } });
+    assert.equal((await upload()).url, 'https://x/a.jpg');
+    assert.equal(calls.length, 3);
+    assert.equal(new Set(calls).size, 3, 'a replayed nonce would be rejected');
+
+    calls.length = 0;
+    answers.push({ status: 415 });
+    await assert.rejects(upload(), /415/);
+    assert.equal(calls.length, 1);
+
+    calls.length = 0;
+    answers.push({ status: 502 }, { status: 502 }, { status: 502 });
+    await assert.rejects(upload(), /502/);
+    assert.equal(calls.length, 3);
+});
+
 test('emit refuses anything but a paired number as session', (t) => {
     const client = makeClient(t, 'http://127.0.0.1:9', tempFiles());
     assert.throws(() => client.emit('temp_qr', 'status', STATUS_EVENT), /paired number/);
