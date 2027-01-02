@@ -763,7 +763,11 @@
       "toastNotLinked": "Your profile is not linked to an account.",
       "toastFailedDraft": "Failed to save draft: {error}",
       "toastDraftSaved": "Draft saved",
-      "toastScheduled": "Broadcast scheduled successfully"
+      "toastScheduled": "Broadcast scheduled successfully",
+      "cloudOnlyTitle": "Broadcasts need the official WhatsApp Cloud API",
+      "cloudOnlyBody": "Your number is connected through MboWazap, which can only message people who wrote to you first. Use a campaign in Marketing Studio to reach them, or connect the Cloud API to send this broadcast. You can still save a draft.",
+      "cloudOnlyCampaigns": "Open campaigns",
+      "cloudOnlySettings": "Connection settings"
     },
     "wizard": {
       "next": "Next",
@@ -1479,7 +1483,11 @@
         "cyan": "Cyan",
         "blue": "Blue",
         "violet": "Violet",
-        "pink": "Pink"
+        "pink": "Pink",
+        "teal": "Teal",
+        "sky": "Sky blue",
+        "slate": "Slate",
+        "rose": "Rose"
       }
     },
     "templates": {

@@ -133,6 +133,14 @@ export function AbCampaignsTab({
     }
   }
 
+  function warnAboutFailures(data: { failed?: number; failureReason?: string | null }) {
+    if (!data.failed) return;
+    toast.warning(
+      `${data.failed} contact${data.failed === 1 ? '' : 's'} could not be reached${data.failureReason ? `: ${data.failureReason}` : '.'}`,
+      { duration: 10_000 }
+    );
+  }
+
   async function handleLaunch(campaignId: string) {
     setBusyCampaignId(campaignId);
     try {
@@ -146,6 +154,7 @@ export function AbCampaignsTab({
       toast.success(
         `Launched! Sent ${data.sentA} (A) & ${data.sentB} (B)${data.holdoutQueued ? `, ${data.holdoutQueued} reserved in holdout` : ''}.`
       );
+      warnAboutFailures(data);
       onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Launch failed');
@@ -171,6 +180,7 @@ export function AbCampaignsTab({
       toast.success(
         `Variant ${data.winner} declared winner & sent to ${data.sentHoldout} remaining contacts!`
       );
+      warnAboutFailures(data);
       onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not promote winner');

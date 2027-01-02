@@ -327,3 +327,13 @@ describe('message placeholder parity', () => {
     },
   );
 });
+
+describe('keys built at runtime', () => {
+  it('has a name for every tag colour', () => {
+    const source = readFileSync(join(process.cwd(), 'src/components/settings/tag-manager.tsx'), 'utf8');
+    const colors = [...source.matchAll(/\{ name: '(\w+)', value: '#/g)].map((m) => m[1]);
+    expect(colors.length).toBeGreaterThan(0);
+    const keys = loadKeys(SOURCE_LOCALE);
+    expect(colors.filter((c) => !keys.has(`Settings.tagsAndFields.colors.${c}`))).toEqual([]);
+  });
+});

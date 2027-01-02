@@ -357,3 +357,34 @@ test('lightweight_store normalizes device suffixes and resolves cross-JID loadMe
         store.messages = prevMessages;
     }
 });
+
+test('.fb only ever requests Facebook, also through redirects', async () => {
+    const { isFacebookUrl, resolveFacebookUrl } = require('../commands/facebook');
+    for (const ok of ['https://www.facebook.com/watch?v=1', 'https://fb.watch/abc/', 'https://m.facebook.com/x', 'http://fb.me/x']) {
+        assert.equal(isFacebookUrl(ok), true, ok);
+    }
+    for (const bad of ['http://127.0.0.1:8080/?facebook.com', 'https://facebook.com.evil.test/', 'https://evil.test/facebook.com',
+        'https://notfacebook.com/', 'https://facebook.com:8080/', 'https://a@facebook.com/', 'file:///facebook.com', 'facebook.com/x']) {
+        assert.equal(isFacebookUrl(bad), false, bad);
+    }
+    const visited = [];
+    const hops = (locations) => async (url) => {
+        visited.push(url);
+        const location = locations[visited.length - 1];
+        return location ? { status: 302, headers: { location } } : { status: 200, headers: {} };
+    };
+    assert.equal(await resolveFacebookUrl('https://fb.watch/a', hops(['https://www.facebook.com/reel/9'])), 'https://www.facebook.com/reel/9');
+    visited.length = 0;
+    await resolveFacebookUrl('https://l.facebook.com/l.php?u=x', hops(['http://169.254.169.254/latest']));
+    assert.deepEqual(visited, ['https://l.facebook.com/l.php?u=x']);
+});
+
+test('.attp keeps the customer text out of the ffmpeg filter', async (t) => {
+    const { blinkFilter, renderBlinkingVideoWithFfmpeg } = require('../commands/attp');
+    assert.match(blinkFilter('/tmp/attp_1.txt'), /textfile='\/tmp\/attp_1\.txt':expansion=none/);
+    if (require('child_process').spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg is not installed');
+    // An apostrophe used to end the quoted value and draw nothing at all.
+    const plain = await renderBlinkingVideoWithFfmpeg(' ');
+    const french = await renderBlinkingVideoWithFfmpeg("C'est l'heure: 100%, %{pts} ok?");
+    assert.ok(french.length > plain.length * 1.5, `${french.length} vs ${plain.length}`);
+});

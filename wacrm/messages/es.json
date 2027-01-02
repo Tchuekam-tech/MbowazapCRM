@@ -763,7 +763,11 @@
       "toastNotLinked": "Tu perfil no está vinculado a una cuenta.",
       "toastFailedDraft": "Error al guardar el borrador: {error}",
       "toastDraftSaved": "Borrador guardado",
-      "toastScheduled": "Difusión programada correctamente"
+      "toastScheduled": "Difusión programada correctamente",
+      "cloudOnlyTitle": "Las difusiones necesitan la API oficial de WhatsApp Cloud",
+      "cloudOnlyBody": "Tu número está conectado mediante MboWazap, que solo puede escribir a quienes te escribieron primero. Usa una campaña en Marketing Studio para llegar a ellos, o conecta la API de Cloud para enviar esta difusión. Aún puedes guardar un borrador.",
+      "cloudOnlyCampaigns": "Abrir campañas",
+      "cloudOnlySettings": "Ajustes de conexión"
     },
     "wizard": {
       "next": "Siguiente",
@@ -1479,7 +1483,11 @@
         "cyan": "Cian",
         "blue": "Azul",
         "violet": "Violeta",
-        "pink": "Rosa"
+        "pink": "Rosa",
+        "teal": "Verde azulado",
+        "sky": "Azul cielo",
+        "slate": "Gris pizarra",
+        "rose": "Rosa intenso"
       }
     },
     "templates": {

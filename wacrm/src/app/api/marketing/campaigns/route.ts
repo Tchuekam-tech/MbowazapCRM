@@ -15,6 +15,13 @@ import type { AbCampaignVariant, SegmentRules } from '@/types/marketing';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+/** The reason most failed sends share, for one readable message. */
+function mostCommon(reasons: string[]): string | null {
+  const counts = new Map<string, number>();
+  for (const r of reasons) counts.set(r, (counts.get(r) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export async function GET() {
   try {
     const ctx = await getCurrentAccount();
@@ -84,6 +91,7 @@ export async function POST(request: NextRequest) {
       const transport = await loadTransport(ctx.supabase, ctx.accountId);
       const concurrency = transport.provider === 'meta' ? 5 : 1;
 
+      const failures: string[] = [];
       // Helper to deliver a single contact with a chosen variant. The row
       // is claimed before anything goes out, so a double click or a second
       // teammate can never message the same person twice.
@@ -176,8 +184,25 @@ export async function POST(request: NextRequest) {
               error_message: (err instanceof Error ? err.message : String(err)).slice(0, 400),
             })
             .eq('id', recipientRowId);
+          failures.push(err instanceof Error ? err.message : String(err));
           return false;
         }
+      };
+
+      // Counted from the recipients, so simultaneous runs cannot overwrite
+      // each other's number.
+      const saveSentCount = async (variant: AbCampaignVariant) => {
+        const { count, error } = await ctx.supabase
+          .from('ab_campaign_recipients')
+          .select('id', { count: 'exact', head: true })
+          .eq('campaign_id', campaignId)
+          .eq('variant_key', variant.variant_key)
+          .not('sent_at', 'is', null);
+        if (error || count === null) return;
+        await ctx.supabase
+          .from('ab_campaign_variants')
+          .update({ sent_count: count })
+          .eq('id', variant.id);
       };
 
       if (body.action === 'promote_winner') {
@@ -243,15 +268,14 @@ export async function POST(request: NextRequest) {
         });
         sentHoldout = outcomes.filter(Boolean).length;
 
-        await ctx.supabase
-          .from('ab_campaign_variants')
-          .update({ sent_count: winnerVariant.sent_count + sentHoldout })
-          .eq('id', winnerVariant.id);
+        await saveSentCount(winnerVariant);
 
         return NextResponse.json({
           ok: true,
           winner: winnerKey,
           sentHoldout,
+          failed: failures.length,
+          failureReason: mostCommon(failures),
         });
       }
 
@@ -414,14 +438,8 @@ export async function POST(request: NextRequest) {
 
       const hasHoldout = shuffled.length > testCount;
       await Promise.all([
-        ctx.supabase
-          .from('ab_campaign_variants')
-          .update({ sent_count: variantA.sent_count + sentA })
-          .eq('id', variantA.id),
-        ctx.supabase
-          .from('ab_campaign_variants')
-          .update({ sent_count: variantB.sent_count + sentB })
-          .eq('id', variantB.id),
+        saveSentCount(variantA),
+        saveSentCount(variantB),
         ctx.supabase
           .from('ab_campaigns')
           .update({
@@ -438,6 +456,8 @@ export async function POST(request: NextRequest) {
         sentA,
         sentB,
         holdoutQueued: Math.max(0, shuffled.length - testCount),
+        failed: failures.length,
+        failureReason: mostCommon(failures),
       });
     }
 

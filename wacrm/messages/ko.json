@@ -763,7 +763,11 @@
       "toastNotLinked": "프로필이 계정에 연결되어 있지 않습니다.",
       "toastFailedDraft": "초안 저장 실패: {error}",
       "toastDraftSaved": "초안이 저장되었습니다",
-      "toastScheduled": "브로드캐스트가 예약되었습니다"
+      "toastScheduled": "브로드캐스트가 예약되었습니다",
+      "cloudOnlyTitle": "브로드캐스트에는 공식 WhatsApp Cloud API가 필요합니다",
+      "cloudOnlyBody": "이 번호는 MboWazap으로 연결되어 있어 먼저 메시지를 보낸 사람에게만 메시지를 보낼 수 있습니다. 마케팅 스튜디오의 캠페인을 사용하거나, 이 브로드캐스트를 보내려면 Cloud API를 연결하세요. 초안은 저장할 수 있습니다.",
+      "cloudOnlyCampaigns": "캠페인 열기",
+      "cloudOnlySettings": "연결 설정"
     },
     "wizard": {
       "next": "다음",
@@ -1479,7 +1483,11 @@
         "cyan": "청록",
         "blue": "파랑",
         "violet": "보라",
-        "pink": "분홍"
+        "pink": "분홍",
+        "teal": "암청록",
+        "sky": "하늘색",
+        "slate": "회청색",
+        "rose": "장미색"
       }
     },
     "templates": {

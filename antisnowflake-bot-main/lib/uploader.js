@@ -8,7 +8,7 @@
 */
 let axios = require('axios')
 let BodyForm = require('form-data')
-let { fromBuffer } = require('file-type')
+const { detectFileType } = require('./fileType')
 let fetch = require('node-fetch')
 let fs = require('fs')
 let cheerio = require('cheerio')
@@ -96,7 +96,7 @@ function webp2mp4File(path) {
 }
 
 async function floNime(medianya, options = {}) {
-const { ext } = await fromBuffer(medianya) || options.ext
+const ext = detectFileType(medianya)?.ext || options.ext
         var form = new BodyForm()
         form.append('file', medianya, 'tmp.'+ext)
         let jsonnya = await fetch('https://flonime.my.id/upload', {

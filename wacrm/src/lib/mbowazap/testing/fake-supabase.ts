@@ -227,6 +227,11 @@ class FakeQuery implements PromiseLike<Result> {
   is(col: string, value: unknown): this {
     return this.where(col, (v) => (value === null ? v === null || v === undefined : v === value));
   }
+  /** Only the form the app uses: `.not(col, 'is', null)`. */
+  not(col: string, operator: 'is', value: null): this {
+    if (operator !== 'is' || value !== null) throw new Error('FakeDb.not supports only (col, "is", null)');
+    return this.where(col, (v) => v !== null && v !== undefined);
+  }
   lt(col: string, value: string | number): this {
     return this.where(col, (v) => v !== null && v !== undefined && (v as string | number) < value);
   }

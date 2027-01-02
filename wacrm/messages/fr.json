@@ -763,7 +763,11 @@
       "toastNotLinked": "Votre profil n’est lié à aucun compte.",
       "toastFailedDraft": "Échec de l’enregistrement du brouillon : {error}",
       "toastDraftSaved": "Brouillon enregistré",
-      "toastScheduled": "Diffusion planifiée avec succès"
+      "toastScheduled": "Diffusion planifiée avec succès",
+      "cloudOnlyTitle": "Les diffusions nécessitent l’API officielle WhatsApp Cloud",
+      "cloudOnlyBody": "Votre numéro est connecté via MboWazap, qui ne peut écrire qu’aux personnes qui vous ont écrit en premier. Utilisez une campagne dans Marketing Studio pour les joindre, ou connectez l’API Cloud pour envoyer cette diffusion. Vous pouvez toujours enregistrer un brouillon.",
+      "cloudOnlyCampaigns": "Ouvrir les campagnes",
+      "cloudOnlySettings": "Paramètres de connexion"
     },
     "wizard": {
       "next": "Suivant",
@@ -1479,7 +1483,11 @@
         "cyan": "Cyan",
         "blue": "Bleu",
         "violet": "Violet",
-        "pink": "Rose"
+        "pink": "Rose",
+        "teal": "Bleu canard",
+        "sky": "Bleu ciel",
+        "slate": "Ardoise",
+        "rose": "Rose vif"
       }
     },
     "templates": {

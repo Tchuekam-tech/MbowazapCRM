@@ -763,7 +763,11 @@
       "toastNotLinked": "Seu perfil não está vinculado a uma conta.",
       "toastFailedDraft": "Falha ao salvar o rascunho: {error}",
       "toastDraftSaved": "Rascunho salvo",
-      "toastScheduled": "Transmissão agendada com sucesso"
+      "toastScheduled": "Transmissão agendada com sucesso",
+      "cloudOnlyTitle": "As transmissões precisam da API oficial do WhatsApp Cloud",
+      "cloudOnlyBody": "Seu número está conectado pelo MboWazap, que só pode escrever para quem escreveu primeiro. Use uma campanha no Marketing Studio para alcançá-los ou conecte a API Cloud para enviar esta transmissão. Você ainda pode salvar um rascunho.",
+      "cloudOnlyCampaigns": "Abrir campanhas",
+      "cloudOnlySettings": "Configurações de conexão"
     },
     "wizard": {
       "next": "Avançar",
@@ -1479,7 +1483,11 @@
         "cyan": "Ciano",
         "blue": "Azul",
         "violet": "Violeta",
-        "pink": "Rosa"
+        "pink": "Rosa",
+        "teal": "Azul-petróleo",
+        "sky": "Azul-celeste",
+        "slate": "Ardósia",
+        "rose": "Rosa-forte"
       }
     },
     "templates": {

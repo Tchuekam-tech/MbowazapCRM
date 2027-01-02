@@ -78,6 +78,26 @@ describe('promote_winner', () => {
   });
 });
 
+describe('results', () => {
+  it('counts every held-out contact sent to, across simultaneous clicks', async () => {
+    h.db.seed('ab_campaigns', [campaign('evaluating')]);
+    h.db.seed('ab_campaign_recipients', [1, 2].map((n) => ({
+      id: `r${n}`, campaign_id: 'camp', contact_id: `k${n}`, variant_key: 'holdout', status: 'pending', contact: contact(n),
+    })));
+    await Promise.all([promote(), promote(), promote()]);
+    expect(h.db.rows('ab_campaign_variants').find((v) => v.id === 'vB')?.sent_count).toBe(2);
+  });
+
+  it('says how many people could not be reached, and why', async () => {
+    h.db.seed('ab_campaigns', [campaign('draft')]);
+    h.sendText.mockRejectedValue(new Error('this contact has not messaged you yet'));
+    expect(await (await post({ action: 'launch' })).json()).toMatchObject({
+      sentA: 0, sentB: 0, failed: 2, failureReason: 'this contact has not messaged you yet',
+    });
+    expect(h.db.rows('ab_campaign_variants').map((v) => v.sent_count)).toEqual([0, 0]);
+  });
+});
+
 describe('launch', () => {
   it('sends to everyone who has not opted out and updates their threads', async () => {
     h.db.seed('contacts', [contact(3)]);

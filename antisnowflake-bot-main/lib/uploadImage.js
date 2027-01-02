@@ -1,6 +1,6 @@
 const fetch = require('node-fetch');
 const FormData = require('form-data');
-const FileType = require('file-type');
+const { detectFileType } = require('./fileType');
 const fs = require('fs');
 const path = require('path');
 
@@ -10,8 +10,9 @@ async function uploadImage(buffer) {
         const tmpDir = path.join(process.cwd(), 'tmp');
         fs.mkdirSync(tmpDir, { recursive: true });
 
-        const fileType = await FileType.fromBuffer(buffer);
-        const { ext, mime } = fileType || { ext: 'png', mime: 'image/png' };
+        const fileType = detectFileType(buffer);
+        if (!fileType?.mime.startsWith('image/')) throw new Error('This file is not a supported image');
+        const { ext, mime } = fileType;
         tempFile = path.join(tmpDir, `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`);
         fs.writeFileSync(tempFile, buffer);
 

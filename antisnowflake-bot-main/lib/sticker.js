@@ -2,7 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const { spawn } = require('child_process')
-const { fileTypeFromBuffer } = require('file-type')
+const { detectFileType } = require('./fileType')
 const webp = require('node-webpmux')
 const fetch = require('node-fetch')
 const ffmpeg = require('fluent-ffmpeg')
@@ -111,7 +111,7 @@ function sticker6(img, url) {
       if (res.status !== 200) throw await res.text()
       img = await res.buffer()
     }
-    const type = await fileTypeFromBuffer(img) || {
+    const type = detectFileType(img) || {
       mime: 'application/octet-stream',
       ext: 'bin'
     }
