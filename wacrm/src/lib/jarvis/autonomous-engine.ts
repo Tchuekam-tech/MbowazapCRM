@@ -14,6 +14,7 @@ import { generateReply } from '@/lib/ai/generate';
 import { retrieveKnowledge } from '@/lib/ai/knowledge';
 import { checkAutomationAllowed } from '@/lib/ai/reply-control';
 import { invalidateAccountTypingConfigCache } from '@/lib/ai/typing-simulator';
+import { isContactOptedOut } from '@/lib/contacts/opt-out';
 import { engineSendText } from '@/lib/flows/meta-send';
 import { isWithinQuietHours } from '@/lib/marketing/drip-engine';
 import { recomputeAccountLeadScores } from '@/lib/marketing/lead-scoring';
@@ -569,6 +570,10 @@ export async function executeJarvisAction(
           throw new Error('Missing target contact or conversation');
         }
         if (!ownerId) throw new Error('Could not resolve account owner for send audit');
+
+        if (await isContactOptedOut(db, action.target_contact_id)) {
+          throw new Error('Skipped: contact has opted out');
+        }
 
         const gate = await checkAutomationAllowed(db, action.target_conversation_id);
         if (!gate.allowed) {

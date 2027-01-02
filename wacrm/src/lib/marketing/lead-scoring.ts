@@ -9,6 +9,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LeadSignal, LeadTier, SegmentRules } from '@/types/marketing';
 import { loadAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
+import { isOptOutTagName } from '@/lib/contacts/opt-out';
+import { chunk, fetchAllRows } from '@/lib/supabase/fetch-all';
 
 export interface LeadScoreInput {
   inboundMessageCount: number;
@@ -169,7 +171,7 @@ export function computeLeadScore(input: LeadScoreInput): ComputedLeadScore {
   // 6. Opt-out / compliance penalty
   const lowerTags = input.tagNames.map((t) => t.toLowerCase());
   const isOptedOut =
-    lowerTags.some((t) => t.includes('opt-out') || t.includes('opted out') || t === 'stop') ||
+    lowerTags.some(isOptOutTagName) ||
     OPT_OUT_PATTERNS.test(input.recentCustomerTexts[0] ?? '');
 
   if (isOptedOut) {
@@ -231,11 +233,7 @@ export function matchesSegmentRules(
   nowMs = Date.now()
 ): boolean {
   if (rules.excludeOptedOut !== false) {
-    const optedOut = contact.tagNames.some((n) => {
-      const l = n.toLowerCase();
-      return l.includes('opt-out') || l.includes('opted out') || l === 'stop';
-    });
-    if (optedOut) return false;
+    if (contact.tagNames.some(isOptOutTagName)) return false;
   }
 
   if (rules.tiers && rules.tiers.length > 0 && !rules.tiers.includes(contact.tier)) {
@@ -456,80 +454,81 @@ export async function evaluateAccountSegment(
   accountId: string,
   rules: SegmentRules
 ): Promise<{ contactIds: string[]; totalContacts: number }> {
-  const [contactsRes, scoresRes, dealsRes] = await Promise.all([
-    db
-      .from('contacts')
-      .select('id, utm_source, utm_campaign')
-      .eq('account_id', accountId)
-      .limit(2000),
-    db
-      .from('contact_lead_scores')
-      .select('contact_id, score, tier, last_message_at')
-      .eq('account_id', accountId),
-    db
-      .from('deals')
-      .select('contact_id, status, value')
-      .eq('account_id', accountId)
-      .eq('status', 'open'),
-  ]);
+  // Every table is read to the end, and a failed read stops the evaluation:
+  // a missing "opted out" tag would put that person back in the audience.
+  const load = <T>(table: string, columns: string, status?: string): Promise<T[]> =>
+    fetchAllRows<T>((from, to) => {
+      const query = db.from(table).select(columns).eq('account_id', accountId);
+      return (status ? query.eq('status', status) : query)
+        .order(table === 'contact_lead_scores' ? 'contact_id' : 'id')
+        .range(from, to) as unknown as PromiseLike<{
+        data: T[] | null;
+        error: { message: string } | null;
+      }>;
+    });
 
-  const contacts = (contactsRes.data ?? []) as Array<{
-    id: string;
-    utm_source: string | null;
-    utm_campaign: string | null;
-  }>;
+  const [contacts, scores, conversations, deals, tags] = await Promise.all([
+    load<{ id: string; utm_source: string | null; utm_campaign: string | null }>(
+      'contacts',
+      'id, utm_source, utm_campaign'
+    ),
+    load<{ contact_id: string; score: number; tier: LeadTier; last_message_at: string | null }>(
+      'contact_lead_scores',
+      'contact_id, score, tier, last_message_at'
+    ),
+    load<{ contact_id: string; last_message_at: string | null }>(
+      'conversations',
+      'contact_id, last_message_at'
+    ),
+    load<{ contact_id: string | null; value: number | null }>('deals', 'contact_id, value', 'open'),
+    load<{ id: string; name: string }>('tags', 'id, name'),
+  ]);
   if (contacts.length === 0) return { contactIds: [], totalContacts: 0 };
 
-  // Scope contact_tags strictly to this account's contacts in chunks so large
-  // multi-tenant tables never truncate opt-out tags.
-  const allContactIds = contacts.map((c) => c.id);
-  const tagRowsAccum: unknown[] = [];
-  for (let i = 0; i < allContactIds.length; i += 400) {
-    const chunk = allContactIds.slice(i, i + 400);
-    const { data: chunkTags } = await db
-      .from('contact_tags')
-      .select('contact_id, tag_id, tags(name)')
-      .in('contact_id', chunk);
-    if (chunkTags) tagRowsAccum.push(...chunkTags);
+  const tagNameById = new Map(tags.map((t) => [t.id, t.name]));
+  const tagMap = new Map<string, { ids: string[]; names: string[] }>();
+  for (const tagIds of chunk([...tagNameById.keys()])) {
+    const rows = await fetchAllRows<{ contact_id: string; tag_id: string }>((from, to) =>
+      db
+        .from('contact_tags')
+        .select('contact_id, tag_id')
+        .in('tag_id', tagIds)
+        .order('id')
+        .range(from, to)
+    );
+    for (const row of rows) {
+      const entry = tagMap.get(row.contact_id) ?? { ids: [], names: [] };
+      entry.ids.push(row.tag_id);
+      entry.names.push(tagNameById.get(row.tag_id) ?? '');
+      tagMap.set(row.contact_id, entry);
+    }
   }
-  const tagsRes = { data: tagRowsAccum };
+
+  // Scores are computed now and then, and never for a contact who has not
+  // written since; the conversation always knows when they last spoke.
+  const lastMessageMap = new Map<string, string>();
+  for (const c of conversations) {
+    const known = lastMessageMap.get(c.contact_id);
+    if (c.last_message_at && (!known || c.last_message_at > known)) {
+      lastMessageMap.set(c.contact_id, c.last_message_at);
+    }
+  }
 
   const scoreMap = new Map<
     string,
     { score: number; tier: LeadTier; last_message_at: string | null }
   >();
-  for (const s of (scoresRes.data ?? []) as Array<{
-    contact_id: string;
-    score: number;
-    tier: LeadTier;
-    last_message_at: string | null;
-  }>) {
+  for (const s of scores) {
     scoreMap.set(s.contact_id, s);
   }
 
   const dealMap = new Map<string, { count: number; value: number }>();
-  for (const d of (dealsRes.data ?? []) as Array<{
-    contact_id: string | null;
-    value: number | null;
-  }>) {
+  for (const d of deals) {
     if (!d.contact_id) continue;
     const row = dealMap.get(d.contact_id) ?? { count: 0, value: 0 };
     row.count += 1;
     row.value += Number(d.value ?? 0);
     dealMap.set(d.contact_id, row);
-  }
-
-  const tagMap = new Map<string, { ids: string[]; names: string[] }>();
-  for (const row of (tagsRes.data ?? []) as unknown as Array<{
-    contact_id: string;
-    tag_id: string;
-    tags: { name: string } | { name: string }[] | null;
-  }>) {
-    const entry = tagMap.get(row.contact_id) ?? { ids: [], names: [] };
-    entry.ids.push(row.tag_id);
-    const tObj = Array.isArray(row.tags) ? row.tags[0] : row.tags;
-    if (tObj?.name) entry.names.push(tObj.name);
-    tagMap.set(row.contact_id, entry);
   }
 
   const matched: string[] = [];
@@ -546,7 +545,7 @@ export async function evaluateAccountSegment(
         tagNames: tg?.names ?? [],
         score: s?.score ?? 0,
         tier: s?.tier ?? 'cold',
-        lastMessageAt: s?.last_message_at ?? null,
+        lastMessageAt: lastMessageMap.get(c.id) ?? s?.last_message_at ?? null,
         openDealsCount: d?.count ?? 0,
         openDealsValue: d?.value ?? 0,
       },

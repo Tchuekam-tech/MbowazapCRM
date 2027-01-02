@@ -26,7 +26,7 @@ import { engineSendText, engineSendTemplate, engineSendInteractive } from './met
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isAutomationBlockedError } from '@/lib/ai/reply-control'
-import { isOptOutTagName } from '@/lib/contacts/opt-out'
+import { isContactOptedOut } from '@/lib/contacts/opt-out'
 import { isTimeZone, latestDueSlot, wallClock } from './schedule'
 
 // ------------------------------------------------------------
@@ -560,17 +560,7 @@ async function shouldSkipOutboundMessage(
     return 'skipped: replies suppressed by conversational brain'
   }
   if (args.contactId) {
-    const { data: tagRows, error } = await db
-      .from('contact_tags')
-      .select('tag_id, tags!inner(name)')
-      .eq('contact_id', args.contactId)
-    // Not knowing is not permission to message them.
-    if (error) throw new Error(`opt-out check failed: ${error.message}`)
-    const optedOut = (tagRows ?? []).some((row) => {
-      const tag = (row as { tags?: { name?: string } | { name?: string }[] }).tags
-      return isOptOutTagName((Array.isArray(tag) ? tag[0] : tag)?.name)
-    })
-    if (optedOut) {
+    if (await isContactOptedOut(db, args.contactId)) {
       return 'skipped: contact has opted out'
     }
   }

@@ -19,6 +19,8 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin, hasServiceRoleKey } from '@/lib/flows/admin-client';
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
+import { isContactOptedOut } from '@/lib/contacts/opt-out';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { findOrCreateConversation } from '@/lib/whatsapp/inbound/conversations';
 import {
   loadTransport,
@@ -45,7 +47,11 @@ import type {
   JarvisCampaignStatus,
 } from '@/types/jarvis';
 
-const LEASE_DURATION_MS = 35_000;
+// Longer than one delivery can take (typing, then a send that runs into the
+// bridge's timeout), or a second worker starts while the first still sends.
+const LEASE_DURATION_MS = 120_000;
+/** Pause before a campaign whose step threw is tried again. */
+const ERROR_BACKOFF_MS = 60_000;
 const FALLBACK_ACTION_MARKER = '__jarvis_outreach_campaign_v1';
 
 interface FallbackCampaignPayload {
@@ -73,7 +79,6 @@ function isTransportConnectionFailure(err: unknown): boolean {
       err.code === 'mbowazap_not_connected' ||
       err.code === 'mbowazap_session_not_connected' ||
       err.code === 'mbowazap_network_error' ||
-      err.code === 'mbowazap_timeout' ||
       err.code === 'mbowazap_unauthorized' ||
       err.code === 'mbowazap_bridge_not_configured' ||
       err.code === 'mbowazap_not_configured'
@@ -83,6 +88,11 @@ function isTransportConnectionFailure(err: unknown): boolean {
   return /not connected to WhatsApp|Could not reach TchuekBot|WhatsApp not configured|circuit breaker open/i.test(
     msg
   );
+}
+
+/** No answer in time: the gateway may still have delivered the message. */
+function isDeliveryUnknown(err: unknown): boolean {
+  return err instanceof SendMessageError && err.code === 'mbowazap_timeout';
 }
 
 export function computeRandomDelayMs(
@@ -461,6 +471,20 @@ export async function createJarvisCampaign(
   return hydrateCampaignView(insertedCampaign as JarvisCampaignRecord, insertedRecipients);
 }
 
+function loadRecipients(
+  db: SupabaseClient,
+  campaignIds: string[]
+): Promise<JarvisCampaignRecipientRecord[]> {
+  return fetchAllRows<JarvisCampaignRecipientRecord>((from, to) =>
+    db
+      .from('jarvis_campaign_recipients')
+      .select('*')
+      .in('campaign_id', campaignIds)
+      .order('id')
+      .range(from, to)
+  );
+}
+
 export async function listJarvisCampaigns(
   db: SupabaseClient,
   accountId: string,
@@ -484,17 +508,15 @@ export async function listJarvisCampaigns(
   const campaigns = (rows ?? []) as JarvisCampaignRecord[];
   if (campaigns.length === 0) return [];
 
-  const { data: allRecips } = await db
-    .from('jarvis_campaign_recipients')
-    .select('*')
-    .in(
-      'campaign_id',
-      campaigns.map((c) => c.id)
-    )
-    .order('position', { ascending: true });
+  // Pending counts and the next name are worked out from these rows, so a
+  // long campaign has to be read whole.
+  const allRecips = await loadRecipients(
+    db,
+    campaigns.map((c) => c.id)
+  );
 
   const byCampaign = new Map<string, JarvisCampaignRecipientRecord[]>();
-  for (const r of (allRecips ?? []) as JarvisCampaignRecipientRecord[]) {
+  for (const r of allRecips) {
     const arr = byCampaign.get(r.campaign_id) ?? [];
     arr.push(r);
     byCampaign.set(r.campaign_id, arr);
@@ -615,25 +637,19 @@ export async function updateJarvisCampaign(
     dbPatch.status = 'paused';
     dbPatch.paused_at = nowIso;
     dbPatch.next_send_at = null;
-    dbPatch.lease_until = null;
   } else if (patch.action === 'cancel') {
     dbPatch.status = 'cancelled';
     dbPatch.completed_at = nowIso;
     dbPatch.next_send_at = null;
-    dbPatch.lease_until = null;
   } else if (patch.action === 'start' || patch.action === 'resume') {
-    // Recover any stale 'sending' rows back to 'pending' before resuming
-    await db
-      .from('jarvis_campaign_recipients')
-      .update({ status: 'pending' })
-      .eq('campaign_id', campaignId)
-      .eq('status', 'sending');
-
-    const { count: pendingCount } = await db
+    // The lease and any 'sending' row belong to whoever is mid-send; the
+    // next worker to get the lease settles what a crash left behind.
+    const { count: pendingCount, error: countErr } = await db
       .from('jarvis_campaign_recipients')
       .select('id', { count: 'exact', head: true })
       .eq('campaign_id', campaignId)
-      .eq('status', 'pending');
+      .in('status', ['pending', 'sending']);
+    if (countErr) throw new Error(countErr.message);
 
     if (!pendingCount) {
       dbPatch.status = 'completed';
@@ -645,7 +661,6 @@ export async function updateJarvisCampaign(
       dbPatch.paused_at = null;
       dbPatch.last_error = null;
       dbPatch.next_send_at = nowIso;
-      dbPatch.lease_until = null;
     }
   }
 
@@ -661,11 +676,7 @@ export async function updateJarvisCampaign(
     throw new Error(updErr?.message || 'Failed to update campaign');
   }
 
-  const { data: recips } = await db
-    .from('jarvis_campaign_recipients')
-    .select('*')
-    .eq('campaign_id', campaignId)
-    .order('position', { ascending: true });
+  const recips = await loadRecipients(db, [campaignId]);
 
   if ((updated as JarvisCampaignRecord).status === 'running') {
     kickInProcessCampaignRunner(accountId);
@@ -673,7 +684,7 @@ export async function updateJarvisCampaign(
 
   return hydrateCampaignView(
     updated as JarvisCampaignRecord,
-    (recips ?? []) as JarvisCampaignRecipientRecord[]
+    recips
   );
 }
 
@@ -690,7 +701,8 @@ async function deliverSingleCampaignRecipient(
     company: string | null;
   }
 ): Promise<{
-  outcome: 'sent' | 'failed' | 'skipped' | 'pause_campaign';
+  /** `unknown`: may have been delivered. Never retried, and the campaign pauses. */
+  outcome: 'sent' | 'failed' | 'skipped' | 'pause_campaign' | 'unknown';
   contactId?: string;
   conversationId?: string;
   whatsappMessageId?: string;
@@ -759,19 +771,7 @@ async function deliverSingleCampaignRecipient(
   }
 
   // 2. Check opt-out tags before sending
-  const { data: contactTags } = await db
-    .from('contact_tags')
-    .select('tags(name)')
-    .eq('contact_id', contactId);
-
-  const optedOut = ((contactTags ?? []) as Array<{ tags?: { name?: string } | Array<{ name?: string }> | null }>).some(
-    (row) => {
-      const t = Array.isArray(row.tags) ? row.tags[0] : row.tags;
-      const name = (t?.name || '').toLowerCase();
-      return name.includes('opt-out') || name.includes('opted out') || name === 'stop';
-    }
-  );
-  if (optedOut) {
+  if (await isContactOptedOut(db, contactId)) {
     return {
       outcome: 'skipped',
       contactId,
@@ -876,6 +876,14 @@ async function deliverSingleCampaignRecipient(
     if (lastErr) throw lastErr;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (isDeliveryUnknown(err)) {
+      return {
+        outcome: 'unknown',
+        contactId,
+        renderedMessage: rendered,
+        errorMessage: `WhatsApp did not confirm in time; the message may have been delivered, so it is not sent again. (${msg.slice(0, 300)})`,
+      };
+    }
     // If conversation was newly created solely for this failed cold outreach (e.g. landline not on WhatsApp),
     // remove the empty conversation so Inbox stays clean and free of empty failed threads.
     if (opened.created) {
@@ -1115,9 +1123,22 @@ export async function processActiveJarvisCampaigns(
       const { data: leased } = await leaseQuery.select('id').maybeSingle();
       if (!leased) break;
 
+      let unsent: string | null = null;
       try {
+        // This worker holds the lease, so a row still marked 'sending' was
+        // abandoned by a crash. Whether it went out is unknown: say so
+        // rather than risk messaging the person twice.
+        await db
+          .from('jarvis_campaign_recipients')
+          .update({
+            status: 'failed',
+            error_message: 'Interrupted while sending; it may have been delivered.',
+          })
+          .eq('campaign_id', camp.id)
+          .eq('status', 'sending');
+
         // Fetch next pending recipient
-        const { data: nextRecip } = await db
+        const { data: nextRecip, error: nextErr } = await db
           .from('jarvis_campaign_recipients')
           .select('*')
           .eq('campaign_id', camp.id)
@@ -1125,6 +1146,8 @@ export async function processActiveJarvisCampaigns(
           .order('position', { ascending: true })
           .limit(1)
           .maybeSingle();
+        // Not knowing who is next is not the same as having finished.
+        if (nextErr) throw new Error(nextErr.message);
 
         if (!nextRecip) {
           await finalizeCompletedSqlCampaign(db, camp, nowIso);
@@ -1147,17 +1170,29 @@ export async function processActiveJarvisCampaigns(
         }
 
         const stepStartedAt = Date.now();
+        // It only throws before the send, so the recipient can go back.
+        unsent = recip.id;
         const delivery = await deliverSingleCampaignRecipient(db, camp, {
           recipient_name: recip.recipient_name,
           phone: recip.phone,
           company: recip.company,
         });
+        unsent = null;
 
-        if (delivery.outcome === 'pause_campaign') {
+        if (delivery.outcome === 'pause_campaign' || delivery.outcome === 'unknown') {
           await Promise.all([
             db
               .from('jarvis_campaign_recipients')
-              .update({ status: 'pending' })
+              .update(
+                delivery.outcome === 'pause_campaign'
+                  ? { status: 'pending' }
+                  : {
+                      status: 'failed',
+                      contact_id: delivery.contactId ?? null,
+                      rendered_message: delivery.renderedMessage ?? null,
+                      error_message: delivery.errorMessage ?? null,
+                    }
+              )
               .eq('id', recip.id),
             db
               .from('jarvis_campaigns')
@@ -1213,7 +1248,11 @@ export async function processActiveJarvisCampaigns(
         }
 
         // Recompute exact counts + check remaining pending recipients
-        const [{ count: sentCount }, { count: failedCount }, { count: pendingRemaining }] =
+        const [
+          { count: sentCount },
+          { count: failedCount },
+          { count: pendingRemaining, error: remainingErr },
+        ] =
           await Promise.all([
             db
               .from('jarvis_campaign_recipients')
@@ -1232,7 +1271,7 @@ export async function processActiveJarvisCampaigns(
               .eq('status', 'pending'),
           ]);
 
-        if (!pendingRemaining) {
+        if (!remainingErr && !pendingRemaining) {
           await finalizeCompletedSqlCampaign(
             db,
             {
@@ -1261,10 +1300,14 @@ export async function processActiveJarvisCampaigns(
             sent_count: sentCount ?? camp.sent_count,
             failed_count: failedCount ?? camp.failed_count,
             last_sent_at: delivery.outcome === 'sent' ? finishedIso : camp.last_sent_at,
-            next_send_at: nextSendIso,
             lease_until: null,
             last_error: delivery.outcome === 'failed' ? delivery.errorMessage ?? null : null,
           })
+          .eq('id', camp.id);
+        // Paused or cancelled meanwhile: nothing more is due.
+        await db
+          .from('jarvis_campaigns')
+          .update({ next_send_at: nextSendIso })
           .eq('id', camp.id)
           .eq('status', 'running');
 
@@ -1273,8 +1316,25 @@ export async function processActiveJarvisCampaigns(
           keepStepping = true;
         }
       } catch (err) {
-        await db.from('jarvis_campaigns').update({ lease_until: null }).eq('id', camp.id);
-        throw err;
+        // One workspace's trouble must not hold up everybody else's campaign.
+        const message = err instanceof Error ? err.message : String(err);
+        console.error('[jarvis-campaign] step failed:', camp.id, message);
+        if (unsent) {
+          await db
+            .from('jarvis_campaign_recipients')
+            .update({ status: 'pending' })
+            .eq('id', unsent)
+            .eq('status', 'sending');
+        }
+        await db
+          .from('jarvis_campaigns')
+          .update({
+            lease_until: null,
+            last_error: message.slice(0, 400),
+            next_send_at: new Date(Date.now() + ERROR_BACKOFF_MS).toISOString(),
+          })
+          .eq('id', camp.id)
+          .eq('status', 'running');
       }
     }
   }
@@ -1297,7 +1357,8 @@ async function finalizeCompletedSqlCampaign(
       next_send_at: null,
       lease_until: null,
     })
-    .eq('id', camp.id);
+    .eq('id', camp.id)
+    .neq('status', 'cancelled');
 
   // Notify account admins/owner upon campaign completion
   try {
@@ -1394,7 +1455,12 @@ async function processFallbackCampaigns(
       const finishedIso = new Date().toISOString();
       state.lease_until = null;
 
-      if (delivery.outcome === 'pause_campaign') {
+      if (delivery.outcome === 'pause_campaign' || delivery.outcome === 'unknown') {
+        if (delivery.outcome === 'unknown') {
+          recip.status = 'failed';
+          recip.error_message = delivery.errorMessage ?? null;
+          camp.failed_count += 1;
+        }
         camp.status = 'paused';
         camp.paused_at = finishedIso;
         camp.next_send_at = null;

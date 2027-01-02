@@ -27,7 +27,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('agent');
+    const { supabase, accountId, userId, role } = await requireRole('agent');
     const limit = checkRateLimit(`jarvis-chat:${userId}`, RATE_LIMITS.adminAction);
     if (!limit.success) return rateLimitResponse(limit);
 
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'message is required' }, { status: 400 });
     }
 
-    const result = await handleJarvisCommandMessage(supabase, accountId, userId, message);
+    const result = await handleJarvisCommandMessage(supabase, accountId, userId, role, message);
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof Error && !('status' in err)) {

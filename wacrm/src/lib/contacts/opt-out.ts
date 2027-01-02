@@ -99,3 +99,25 @@ export async function loadOptedOutContactIds(
   const optOutTagIds = tags.filter((t) => isOptOutTagName(t.name)).map((t) => t.id);
   return loadContactIdsWithTags(db, optOutTagIds);
 }
+
+/**
+ * Whether one contact has opted out. Throws when it can't tell: not
+ * knowing is not permission to message them.
+ */
+export async function isContactOptedOut(
+  db: SupabaseClient,
+  contactId: string,
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('contact_tags')
+    .select('tags(name)')
+    .eq('contact_id', contactId);
+  if (error) throw new Error(`opt-out check failed: ${error.message}`);
+  return ((data ?? []) as unknown as { tags: TagName | TagName[] | null }[]).some(
+    ({ tags }) => isOptOutTagName((Array.isArray(tags) ? tags[0] : tags)?.name),
+  );
+}
+
+interface TagName {
+  name: string | null;
+}

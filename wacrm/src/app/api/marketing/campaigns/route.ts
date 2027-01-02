@@ -9,6 +9,7 @@ import {
 import { loadTransport } from '@/lib/whatsapp/transport';
 import { findOrCreateConversation } from '@/lib/whatsapp/inbound/conversations';
 import { mapWithConcurrency } from '@/lib/server/concurrency';
+import { isContactOptedOut } from '@/lib/contacts/opt-out';
 import type { AbCampaignVariant, SegmentRules } from '@/types/marketing';
 
 export const dynamic = 'force-dynamic';
@@ -83,14 +84,35 @@ export async function POST(request: NextRequest) {
       const transport = await loadTransport(ctx.supabase, ctx.accountId);
       const concurrency = transport.provider === 'meta' ? 5 : 1;
 
-      // Helper to deliver a single contact with a chosen variant
+      // Helper to deliver a single contact with a chosen variant. The row
+      // is claimed before anything goes out, so a double click or a second
+      // teammate can never message the same person twice.
       const deliverOne = async (
         contact: { id: string; phone: string; wa_lid?: string | null; name?: string | null; company?: string | null; email?: string | null },
         variant: AbCampaignVariant,
         recipientRowId: string,
         couponCode: string | null
       ): Promise<boolean> => {
+        const { data: claimed } = await ctx.supabase
+          .from('ab_campaign_recipients')
+          .update({
+            variant_id: variant.id,
+            variant_key: variant.variant_key,
+            status: 'sent',
+            sent_at: new Date().toISOString(),
+            error_message: null,
+          })
+          .eq('id', recipientRowId)
+          .eq('status', 'pending')
+          .select('id')
+          .maybeSingle();
+        if (!claimed) return false;
+
         try {
+          // A long campaign gives people time to opt out after it was planned.
+          if (await isContactOptedOut(ctx.supabase, contact.id)) {
+            throw new Error('Contact has opted out');
+          }
           const target = transport.resolveTarget(contact);
           if (!target) throw new Error('No valid WhatsApp recipient');
 
@@ -122,7 +144,7 @@ export async function POST(request: NextRequest) {
                 });
 
           const nowIso = new Date().toISOString();
-          await Promise.all([
+          const [{ error: messageError }] = await Promise.all([
             ctx.supabase.from('messages').insert({
               conversation_id: opened.conversation.id,
               sender_type: 'bot',
@@ -133,22 +155,24 @@ export async function POST(request: NextRequest) {
             }),
             ctx.supabase
               .from('ab_campaign_recipients')
-              .update({
-                variant_id: variant.id,
-                variant_key: variant.variant_key,
-                status: 'sent',
-                whatsapp_message_id: sent.messageId,
-                sent_at: nowIso,
-                error_message: null,
-              })
+              .update({ whatsapp_message_id: sent.messageId })
               .eq('id', recipientRowId),
+            ctx.supabase
+              .from('conversations')
+              .update({ last_message_text: text, last_message_at: nowIso, updated_at: nowIso })
+              .eq('id', opened.conversation.id),
           ]);
+          // It went out: a missing copy in the inbox is not a failed send.
+          if (messageError) {
+            console.error('[ab-campaign] sent but not stored:', messageError.message);
+          }
           return true;
         } catch (err) {
           await ctx.supabase
             .from('ab_campaign_recipients')
             .update({
               status: 'failed',
+              sent_at: null,
               error_message: (err instanceof Error ? err.message : String(err)).slice(0, 400),
             })
             .eq('id', recipientRowId);
@@ -161,6 +185,31 @@ export async function POST(request: NextRequest) {
         const autoVerdict = evaluateAbWinner(variantA, variantB, campaign.winner_metric);
         const winnerKey = requestedWinner ?? autoVerdict.winner ?? 'A';
         const winnerVariant = winnerKey === 'A' ? variantA : variantB;
+
+        // The first promotion decides the winner. Promoting the same one
+        // again only reaches people an interrupted run left out.
+        const { data: promoted, error: promoteError } = await ctx.supabase
+          .from('ab_campaigns')
+          .update({
+            winner_variant: winnerKey,
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+          })
+          .eq('id', campaignId)
+          .eq('account_id', ctx.accountId)
+          .in('status', ['running', 'evaluating', 'completed'])
+          .or(`winner_variant.is.null,winner_variant.eq.${winnerKey}`)
+          .select('id')
+          .maybeSingle();
+        if (promoteError) {
+          return NextResponse.json({ error: promoteError.message }, { status: 500 });
+        }
+        if (!promoted) {
+          return NextResponse.json(
+            { error: 'Launch the campaign first; a winner can only be promoted once' },
+            { status: 409 }
+          );
+        }
 
         const { data: holdoutRows } = await ctx.supabase
           .from('ab_campaign_recipients')
@@ -194,20 +243,10 @@ export async function POST(request: NextRequest) {
         });
         sentHoldout = outcomes.filter(Boolean).length;
 
-        await Promise.all([
-          ctx.supabase
-            .from('ab_campaign_variants')
-            .update({ sent_count: winnerVariant.sent_count + sentHoldout })
-            .eq('id', winnerVariant.id),
-          ctx.supabase
-            .from('ab_campaigns')
-            .update({
-              winner_variant: winnerKey,
-              status: 'completed',
-              completed_at: new Date().toISOString(),
-            })
-            .eq('id', campaignId),
-        ]);
+        await ctx.supabase
+          .from('ab_campaign_variants')
+          .update({ sent_count: winnerVariant.sent_count + sentHoldout })
+          .eq('id', winnerVariant.id);
 
         return NextResponse.json({
           ok: true,
@@ -232,33 +271,42 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let contactIds: string[] = [];
-      if (campaign.segment_id) {
-        const { data: seg } = await ctx.supabase
-          .from('marketing_segments')
-          .select('rules')
-          .eq('id', campaign.segment_id)
-          .eq('account_id', ctx.accountId)
-          .maybeSingle();
-        if (seg) {
-          const evalRes = await evaluateAccountSegment(
-            ctx.supabase,
-            ctx.accountId,
-            (seg.rules as SegmentRules) || {}
-          );
-          contactIds = evalRes.contactIds;
-        }
-      } else {
-        // Default audience still excludes opted-out contacts via segment evaluator
-        const evalRes = await evaluateAccountSegment(ctx.supabase, ctx.accountId, {});
-        contactIds = evalRes.contactIds.slice(0, 200);
-      }
-
-      if (contactIds.length === 0) {
-        await ctx.supabase
+      const backToDraft = () =>
+        ctx.supabase
           .from('ab_campaigns')
           .update({ status: 'draft', started_at: null })
           .eq('id', campaignId);
+
+      let contactIds: string[] = [];
+      try {
+        if (campaign.segment_id) {
+          const { data: seg } = await ctx.supabase
+            .from('marketing_segments')
+            .select('rules')
+            .eq('id', campaign.segment_id)
+            .eq('account_id', ctx.accountId)
+            .maybeSingle();
+          if (seg) {
+            const evalRes = await evaluateAccountSegment(
+              ctx.supabase,
+              ctx.accountId,
+              (seg.rules as SegmentRules) || {}
+            );
+            contactIds = evalRes.contactIds;
+          }
+        } else {
+          // Default audience still excludes opted-out contacts via segment evaluator
+          const evalRes = await evaluateAccountSegment(ctx.supabase, ctx.accountId, {});
+          contactIds = evalRes.contactIds.slice(0, 200);
+        }
+      } catch (err) {
+        // Nobody was contacted yet, so the campaign can be launched again.
+        await backToDraft();
+        throw err;
+      }
+
+      if (contactIds.length === 0) {
+        await backToDraft();
         return NextResponse.json(
           { error: 'No contacts match the target audience' },
           { status: 400 }
@@ -317,7 +365,10 @@ export async function POST(request: NextRequest) {
         .upsert(planRows, { onConflict: 'campaign_id,contact_id', ignoreDuplicates: true })
         .select('id, contact_id, variant_key');
 
-      if (recErr) return NextResponse.json({ error: recErr.message }, { status: 500 });
+      if (recErr) {
+        await backToDraft();
+        return NextResponse.json({ error: recErr.message }, { status: 500 });
+      }
 
       const testRecipients = (insertedRecips ?? []).filter(
         (r) => r.variant_key === 'A' || r.variant_key === 'B'
@@ -342,11 +393,6 @@ export async function POST(request: NextRequest) {
           ? ctx.supabase.from('promo_coupons').select('code').eq('id', variantB.coupon_id).maybeSingle()
           : Promise.resolve({ data: null }),
       ]);
-
-      await ctx.supabase
-        .from('ab_campaigns')
-        .update({ status: 'running', started_at: new Date().toISOString() })
-        .eq('id', campaignId);
 
       let sentA = 0;
       let sentB = 0;
@@ -382,7 +428,9 @@ export async function POST(request: NextRequest) {
             status: hasHoldout ? 'evaluating' : 'completed',
             completed_at: hasHoldout ? null : new Date().toISOString(),
           })
-          .eq('id', campaignId),
+          .eq('id', campaignId)
+          // A winner promoted meanwhile has already closed it.
+          .eq('status', 'running'),
       ]);
 
       return NextResponse.json({

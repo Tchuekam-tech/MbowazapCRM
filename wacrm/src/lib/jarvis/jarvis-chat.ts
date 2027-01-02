@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
 import { retrieveKnowledge } from '@/lib/ai/knowledge';
+import { hasMinRole, type AccountRole } from '@/lib/auth/roles';
 import { hasServiceRoleKey, supabaseAdmin } from '@/lib/flows/admin-client';
 import type { ChatMessage } from '@/lib/ai/types';
 import {
@@ -251,6 +252,7 @@ export async function handleJarvisCommandMessage(
   db: SupabaseClient,
   accountId: string,
   userId: string,
+  role: AccountRole,
   rawMessage: string
 ): Promise<{
   userMessage: JarvisChatMessage;
@@ -381,6 +383,11 @@ export async function handleJarvisCommandMessage(
 
   if (detected.intent === 'enable_autonomy') {
     try {
+      // Same bar as Settings: `workDb` bypasses RLS, so a chat message must
+      // not be a way around it.
+      if (!hasMinRole(role, 'admin')) {
+        throw new Error('Only an admin or the owner of this workspace can turn on autonomous mode');
+      }
       config = await saveJarvisConfig(workDb, accountId, userId, {
         is_enabled: true,
         autonomy_mode: 'autonomous',
@@ -861,6 +868,9 @@ function buildDeterministicCampaignReply(
   agentName: string
 ): string {
   const tool = String(summary.tool || '');
+  if (summary.success === false) {
+    return `**${agentName}: not done**\n\n${summary.error}`;
+  }
   if (tool === 'save_campaign_template_draft') {
     return [
       `**${agentName} Campaign Template Ready**`,
