@@ -125,7 +125,8 @@ export function ContactForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!phone.trim()) {
+    // Someone who wrote from a private WhatsApp number has none to enter.
+    if (!phone.trim() && (!isEdit || contact?.phone)) {
       toast.error(t('phoneRequired'));
       return;
     }
