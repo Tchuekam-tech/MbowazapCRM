@@ -15,6 +15,7 @@ const ENV_KEYS = [
   'AI_SYSTEM_PROMPT',
   'AI_AUTO_REPLY_ENABLED',
   'AI_MANAGED_MONTHLY_LIMIT',
+  'MBOWAZAP_DAVILA_ACCOUNT_IDS',
 ] as const
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {}
@@ -74,7 +75,8 @@ describe('loadAiConfig requireActive', () => {
     ).toBeNull()
   })
 
-  it('falls back to env Gemini keys when there is no DB row', async () => {
+  it('falls back to env Gemini keys for the platform owner without a DB row', async () => {
+    process.env.MBOWAZAP_DAVILA_ACCOUNT_IDS = 'acct'
     process.env.GEMINI_API_KEY = 'AQ.key-1'
     process.env.GEMINI_API_KEY_2 = 'AQ.key-2'
     process.env.GEMINI_MODEL = 'gemini-2.5-flash'
@@ -126,6 +128,21 @@ describe('loadAiConfig with the platform key', () => {
     expect(config?.apiKey).toBe('plain:enc-key')
     expect(config?.managed).toBeUndefined()
   })
+
+  it.each([undefined, '', '0', '-5', '1,000', '500 calls', 'Infinity'])(
+    'never hands the key to other accounts when the limit is %j',
+    async (limit) => {
+      if (limit === undefined) delete process.env.AI_MANAGED_MONTHLY_LIMIT
+      else process.env.AI_MANAGED_MONTHLY_LIMIT = limit
+      process.env.MBOWAZAP_DAVILA_ACCOUNT_IDS = 'owner'
+      const opts = { requireActive: false }
+      expect(await loadAiConfig(dbReturning(null), 'acct', opts)).toBeNull()
+      expect(
+        await loadAiConfig(dbReturning({ ...ROW, api_key: null }), 'acct', opts),
+      ).toBeNull()
+      expect((await loadAiConfig(dbReturning(null), 'owner'))?.apiKey).toBe('platform-key')
+    },
+  )
 
   it('is off for a keyless row once the offer is withdrawn', async () => {
     delete process.env.AI_MANAGED_MONTHLY_LIMIT

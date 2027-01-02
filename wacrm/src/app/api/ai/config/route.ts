@@ -6,8 +6,8 @@ import {
 } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
-import { loadEnvGeminiConfig } from '@/lib/ai/config'
-import { managedMonthlyLimit } from '@/lib/ai/managed'
+import { platformConfigFor } from '@/lib/ai/config'
+import { managedCallsUsed } from '@/lib/ai/managed'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { embedTexts } from '@/lib/ai/embeddings'
 import { AiError, type AiProvider } from '@/lib/ai/types'
@@ -45,10 +45,20 @@ export async function GET() {
       )
     }
 
-    const managed = managedMonthlyLimit() !== null
+    const envConfig = platformConfigFor(accountId)
+    const managed = Boolean(envConfig?.managed)
+    // Only an account running on the platform's key has an allowance to show.
+    const managed_usage =
+      envConfig?.managed && !data?.api_key
+        ? {
+            used: await managedCallsUsed(supabase, accountId),
+            limit: envConfig.managed.monthlyLimit,
+          }
+        : null
     if (!data) {
-      if (managed) return NextResponse.json({ configured: false, managed })
-      const envConfig = loadEnvGeminiConfig()
+      if (managed) {
+        return NextResponse.json({ configured: false, managed, managed_usage })
+      }
       if (!envConfig) return NextResponse.json({ configured: false })
       return NextResponse.json({
         configured: true,
@@ -69,7 +79,9 @@ export async function GET() {
     return NextResponse.json({
       configured: true,
       managed,
-      has_key: !!api_key,
+      managed_usage,
+      // The platform owner's account runs on the server's key.
+      has_key: !!api_key || (envConfig !== null && !managed),
       has_embeddings_key: !!embeddings_api_key,
       ...safe,
     })
@@ -157,10 +169,12 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     // No key of their own: run on the platform's, on its provider and model.
-    const platform = loadEnvGeminiConfig()
+    const platform =
+      rawKey || existing?.api_key ? null : platformConfigFor(accountId)
     const included =
-      !rawKey && !existing?.api_key && managedMonthlyLimit() !== null
-    if (included && platform) {
+      platform !== null &&
+      (Boolean(platform.managed) || provider === platform.provider)
+    if (included) {
       provider = platform.provider
       model = platform.model
     }
@@ -175,13 +189,6 @@ export async function POST(request: Request) {
         apiKeyPlain = decrypt(existing.api_key)
       } catch {
         return bad('Stored API key could not be decrypted — re-enter your key.')
-      }
-    } else if (provider === 'gemini') {
-      const envFallback = loadEnvGeminiConfig()
-      if (envFallback?.apiKey) {
-        apiKeyPlain = envFallback.apiKey
-      } else {
-        return bad('api_key is required')
       }
     } else {
       return bad('api_key is required')

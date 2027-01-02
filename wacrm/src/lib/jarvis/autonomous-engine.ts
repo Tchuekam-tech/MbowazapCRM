@@ -406,7 +406,8 @@ async function enrichPlanWithLlm(
   config: JarvisConfig,
   profile: JarvisCompanyProfile,
   snapshot: EcosystemSnapshot,
-  proposals: ProposedJarvisAction[]
+  proposals: ProposedJarvisAction[],
+  scheduled: boolean
 ): Promise<{ executiveSummary: string; enrichedProposals: ProposedJarvisAction[] }> {
   const defaultSummary = [
     `${config.agent_name} completed a 360° ecosystem scan — Health Score: ${snapshot.healthScore}/100.`,
@@ -419,7 +420,9 @@ async function enrichPlanWithLlm(
 
   try {
     const aiCfg = await loadAiConfig(db, accountId, { requireActive: false });
-    if (!aiCfg) {
+    // Scheduled cycles run around the clock and would use up a platform-key
+    // allowance within days. Keep it for customer replies.
+    if (!aiCfg || (scheduled && aiCfg.managed)) {
       return { executiveSummary: defaultSummary, enrichedProposals: proposals };
     }
 
@@ -938,7 +941,8 @@ export async function runJarvisCycle(
       config,
       profile,
       snapshot,
-      rawProposals
+      rawProposals,
+      opts.trigger === 'cron'
     );
 
     // Compute today's guardrail usage & contact cooldowns

@@ -19,6 +19,17 @@ function allowList(): Set<string> | null {
   return ids.length ? new Set(ids) : null;
 }
 
+/** Whether the account is one of the platform owner's. */
+export function isPlatformOwnerAccount(accountId: string): boolean {
+  return allowList()?.has(accountId) ?? false;
+}
+
+/** Whether a list is set that leaves this account out. */
+export function isDavilaRevoked(accountId: string): boolean {
+  const allowed = allowList();
+  return allowed !== null && !allowed.has(accountId);
+}
+
 /** The brain that actually applies to an account, given what is stored. */
 export function effectiveBrain(
   accountId: string,
