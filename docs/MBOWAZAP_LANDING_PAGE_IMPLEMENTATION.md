@@ -6,20 +6,21 @@ Tailwind, next-intl, lucide icons, Base UI tabs). No new dependencies.
 
 ## Read this before publishing
 
-1. **Ship the audit branch first, or together.** The page says each workspace's
-   data is kept apart. The technical audit on `audit/bug-hunt-repairs`
-   (`docs/MBOWAZAP_COMPREHENSIVE_TECHNICAL_AUDIT.md`) found that on `main` a
-   workspace admin can take over another workspace's WhatsApp number, and fixes
-   it. The fix needs database migrations and has a required order: follow
-   section 7 of that report. The same branch makes the opt-out statement hold
-   for large contact lists and restricts Jarvis autonomy to admins.
-2. **Open the order form link.** "Request this pack" goes to
+1. **Merge and deploy pull request #32 (the audit repairs) first.** The page
+   says each workspace's data is kept apart, and #32 contains the tenant
+   isolation fixes behind that statement. Follow the deploy order in its
+   description.
+2. **Merging does not publish the page.** On 2027-01-02 the live CRM was still
+   the build of 2026-12-29, although `main` had changed since. Redeploy it in
+   Railway after merging. That also ships what reached `main` in between, so
+   apply migration `062` to the database if it has not been applied.
+3. **Open the order form link.** "Request this pack" goes to
    `https://tally.so/r/J9eWDX`, the form the bot sends. It could not be opened
    from the build environment.
-3. **Confirm the packs.** The three prices match the bot's catalogue
+4. **Confirm the packs.** The three prices match the bot's catalogue
    (`antisnowflake-bot-main/settings.js` and the cards in `catalog/`). The web
    app has no billing code and enforces no plan limits.
-4. **Fix the bot's price cards.** They offer two WhatsApp numbers on Business
+5. **Fix the bot's price cards.** They offer two WhatsApp numbers on Business
    and Google Calendar and Workspace sync on Business and Elite. The app has
    one number per workspace and no Google integration, so the page offers
    neither. Prospects will see the difference.
@@ -176,7 +177,7 @@ published because the code does not support them or they could not be checked:
 - A 7-day money-back guarantee (`flows/index.js`). Add it if you honour it.
 - Payments through CinetPay (`flows/index.js`).
 - Google Calendar and Workspace sync, and two WhatsApp numbers on Business
-  (`lib/autoReplyManager.js` and the catalogue cards). See item 4 above.
+  (`lib/autoReplyManager.js` and the catalogue cards). See item 5 above.
 - "No risk of being blocked", anti view-once and anti-delete
   (`flows/index.js`). The first is a promise nobody can keep.
 - Delivery times (`settings.js`). Add them if the team can meet them.
