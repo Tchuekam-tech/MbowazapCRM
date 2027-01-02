@@ -55,6 +55,7 @@ function createWacrmClient({
     retryMaxMs = 5 * 60 * 1000,
     requestTimeoutMs = 15000,
     mediaTimeoutMs = 60000,
+    mediaRetryDelaysMs = [1000, 5000, 15000],
     log = console,
 } = {}) {
     const configured = Boolean(baseUrl && secret);
@@ -253,8 +254,9 @@ function createWacrmClient({
 
     /**
      * Upload one media file to wacrm's chat-media storage; resolves to
-     * { url, mimeType, sizeBytes }. Throws on any failure — the caller
-     * decides whether to emit the message without media.
+     * { url, mimeType, sizeBytes }. WhatsApp media is not re-downloadable later,
+     * so a CRM restart or hiccup is retried; a refusal (4xx) is not. Throws once
+     * out of attempts — the caller decides whether to emit the message without media.
      */
     async function uploadMedia(session, buffer, { mimeType, filename } = {}) {
         if (!configured) throw new Error('wacrm bridge is not configured');
@@ -263,6 +265,18 @@ function createWacrmClient({
         const type = mimeType || 'application/octet-stream';
         let pathAndQuery = `${MEDIA_PATH}?session=${encodeQueryValue(session)}`;
         if (filename) pathAndQuery += `&filename=${encodeQueryValue(filename)}`;
+
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await uploadMediaOnce(pathAndQuery, buffer, type);
+            } catch (err) {
+                if (err.permanent || attempt >= mediaRetryDelaysMs.length) throw err;
+                await new Promise((resolve) => setTimeout(resolve, mediaRetryDelaysMs[attempt]));
+            }
+        }
+    }
+
+    async function uploadMediaOnce(pathAndQuery, buffer, type) {
         const headers = signRequest({
             method: 'POST',
             pathAndQuery,
@@ -281,7 +295,9 @@ function createWacrmClient({
             json = await res.json();
         } catch (_) {}
         if (!res.ok || !json?.ok || typeof json.url !== 'string') {
-            throw new Error(`Media upload failed: HTTP ${res.status} ${json?.error?.message || ''}`.trim());
+            const err = new Error(`Media upload failed: HTTP ${res.status} ${json?.error?.message || ''}`.trim());
+            err.permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+            throw err;
         }
         return { url: json.url, mimeType: json.mimeType || type, sizeBytes: json.sizeBytes ?? buffer.length };
     }

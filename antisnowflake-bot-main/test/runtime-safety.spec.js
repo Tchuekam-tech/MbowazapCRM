@@ -149,3 +149,23 @@ test('contact memory and opt-out state are isolated across tenant sessions', asy
     assert.equal(reloadedOptOut.isContactOptedOut(optOutContact, sessionA), true);
     assert.equal(reloadedOptOut.isContactOptedOut(optOutContact, sessionB), false);
 });
+
+test('a crafted "image" cannot hang the gateway: media types come from a fixed prefix', async () => {
+    const { detectFileType } = require('../lib/fileType');
+    const { uploadImage } = require('../lib/uploadImage');
+    // ASF magic, then a sub-header of size 0: file-type 16 never returned.
+    const asf = Buffer.alloc(200);
+    Buffer.from([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9]).copy(asf);
+    assert.equal(detectFileType(asf), null);
+    await assert.rejects(uploadImage(asf), /not a supported image/);
+
+    const pad = (bytes) => Buffer.concat([Buffer.from(bytes), Buffer.alloc(16)]);
+    assert.equal(detectFileType(pad([0xff, 0xd8, 0xff, 0xe0])).mime, 'image/jpeg');
+    assert.equal(detectFileType(pad([0x89, 0x50, 0x4e, 0x47])).ext, 'png');
+    assert.equal(detectFileType(pad([...Buffer.from('RIFF1234WEBP')])).ext, 'webp');
+    assert.equal(detectFileType(pad([...Buffer.from('0000ftypisom')])).ext, 'mp4');
+    assert.equal(detectFileType(Buffer.from('short')), null);
+
+    const pkg = require('../package.json');
+    assert.ok(!('file-type' in pkg.dependencies), 'the vulnerable parser must not come back');
+});

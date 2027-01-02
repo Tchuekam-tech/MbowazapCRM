@@ -64,19 +64,30 @@ function acquireGlobalSendSlot() {
 // ─────────────────────────────────────────────────────────────
 // 2. OPT-OUT & REPORT PREVENTION (STOP / ARRÊT)
 // ─────────────────────────────────────────────────────────────
+// Both lists are compared with plainWords(): no accents, no punctuation.
 const EXACT_STOP_KEYWORDS = new Set([
-    'stop', 'arret', 'arrêt', 'unsubscribe', 'quitter', 
-    'annuler', 'desinscrire', 'désinscrire', 'bloquer'
+    'stop', 'arret', 'unsubscribe', 'quitter',
+    'annuler', 'desinscrire', 'bloquer'
 ]);
 
 const STOP_PHRASES = [
-    'ne plus mecrire', "ne plus m'écrire", "arrete de mecrire", "arrête de m'écrire",
-    "arretez de mecrire", "arrêtez de m'écrire", "pas interesse", "pas intéressé",
-    "laisse moi tranquille", "supprimez mon numero", "supprimez mon numéro"
+    'ne plus mecrire', 'ne plus m ecrire', 'ne m ecrivez plus', 'ne m ecris plus',
+    'arrete de mecrire', 'arrete de m ecrire', 'arretez de mecrire', 'arretez de m ecrire',
+    'pas interesse', 'laisse moi tranquille', 'laissez moi tranquille', 'supprimez mon numero'
 ];
 
+/** Lower case, without accents, and words separated by single spaces ("M'écrire" -> "m ecrire"). */
+function plainWords(text) {
+    return String(text || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
 function isStopRequested(text = '') {
-    const clean = text.toLowerCase().replace(/[^\w\s\u00C0-\u017F]/g, ' ').replace(/\s+/g, ' ').trim();
+    const clean = plainWords(text);
     if (!clean) return false;
 
     // Exact single-word or two-word keyword
@@ -208,15 +219,20 @@ function registerOptOut(senderId, sockOrSession = null) {
 // ─────────────────────────────────────────────────────────────
 // 3. HUMAN TAKEOVER KEYWORDS
 // ─────────────────────────────────────────────────────────────
-const HUMAN_KEYWORDS = [
-    'humain', 'agent', 'personne', 'parler a quelquun', 
-    "parler à quelqu'un", 'responsable', 'directeur', 
-    'm. tchuekam', 'loic', 'conseiller', 'vrai personne'
+// Whole words, compared with plainWords(). "Personne" and "conseiller" also
+// have everyday meanings ("une table pour 4 personnes", "me conseiller un
+// produit"), so those two need the words around them.
+const HUMAN_PATTERNS = [
+    /\b(humain|agent|responsable|directeur|tchuekam|loic)\b/,
+    /\bparler (a|avec) (quelqu ?un|une (vraie? )?personne)\b/,
+    /\bvraie? personne\b/,
+    /^(une )?personne$/,
+    /(?<!\b(me|te|nous|vous) )\bconseill(er|ere)\b/,
 ];
 
 function isHumanRequested(text = '') {
-    const clean = text.toLowerCase().trim();
-    return HUMAN_KEYWORDS.some(k => clean.includes(k));
+    const clean = plainWords(text);
+    return HUMAN_PATTERNS.some((pattern) => pattern.test(clean));
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ const { getAIResponse } = require('../lib/aiProvider');
 const { getPolicyConfig } = require('../lib/policyGuard');
 const bridgeState = require('../lib/bridge/state');
 const { getReporter, extractChatRef } = require('../lib/bridge/reporter');
+const { isContactOptedOut } = require('../lib/securityManager');
 const settings = require('../settings');
 const chalk = require('chalk');
 
@@ -542,6 +543,7 @@ function initFlowScanner(sock) {
                     const senderId = `${contactNumber}@s.whatsapp.net`;
                     // A human took over this contact from the wacrm inbox
                     if (bridgeState.isContactPaused(contactNumber, biz)) continue;
+                    if (isContactOptedOut(senderId, biz)) continue;
 
                     const session = loadSession(senderId, biz);
                     if (session.state === 'TALLY_SENT' && !session.tallySubmitted && session.tallySentAt && !session.tallyReminderSent) {

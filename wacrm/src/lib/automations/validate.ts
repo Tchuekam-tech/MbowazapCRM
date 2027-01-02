@@ -1,5 +1,6 @@
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
+import { parseSchedule } from './schedule'
 
 // ------------------------------------------------------------
 // Pre-flight config validation for automations about to be activated.
@@ -27,7 +28,13 @@ interface StepLike {
   branches?: { yes?: StepLike[]; no?: StepLike[] }
 }
 
-export function validateStepsForActivation(steps: StepLike[]): ValidationIssue[] {
+/** Steps that make sense without a customer, which a schedule doesn't have. */
+const CONTACT_FREE_STEPS = new Set(['send_webhook', 'create_deal', 'wait', 'condition'])
+
+export function validateStepsForActivation(
+  steps: StepLike[],
+  triggerType?: string,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   if (!Array.isArray(steps) || steps.length === 0) {
     issues.push({
@@ -36,17 +43,32 @@ export function validateStepsForActivation(steps: StepLike[]): ValidationIssue[]
     })
     return issues
   }
-  walk(steps, '', issues)
+  walk(steps, '', issues, triggerType === 'time_based')
   return issues
 }
 
-function walk(steps: StepLike[], prefix: string, issues: ValidationIssue[]): void {
+function walk(
+  steps: StepLike[],
+  prefix: string,
+  issues: ValidationIssue[],
+  noContact: boolean,
+): void {
   steps.forEach((s, i) => {
     const path = `${prefix}steps[${i}]`
     validateOne(s, path, issues)
+    if (
+      noContact &&
+      (!CONTACT_FREE_STEPS.has(s.step_type) ||
+        (s.step_type === 'condition' && s.step_config?.subject !== 'time_of_day'))
+    ) {
+      issues.push({
+        path,
+        message: 'this step needs a contact, and a scheduled automation runs without one',
+      })
+    }
     if (s.step_type === 'condition' && s.branches) {
-      if (s.branches.yes) walk(s.branches.yes, `${path}.yes.`, issues)
-      if (s.branches.no) walk(s.branches.no, `${path}.no.`, issues)
+      if (s.branches.yes) walk(s.branches.yes, `${path}.yes.`, issues, noContact)
+      if (s.branches.no) walk(s.branches.no, `${path}.no.`, issues, noContact)
     }
   })
 }
@@ -122,7 +144,13 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       if (!nonEmpty(c.subject)) {
         issues.push({ path: `${path}.subject`, message: 'condition subject is required' })
       }
-      if (!nonEmpty(c.operand)) {
+      // message_content looks for `value` (`operand` in older automations);
+      // the others need to know what to look at.
+      if (c.subject === 'message_content') {
+        if (!nonEmpty(c.value) && !nonEmpty(c.operand)) {
+          issues.push({ path: `${path}.value`, message: 'text to look for is required' })
+        }
+      } else if (!nonEmpty(c.operand)) {
         issues.push({ path: `${path}.operand`, message: 'condition operand is required' })
       }
       break
@@ -185,6 +213,11 @@ export function validateTriggerForActivation(
   } else if (triggerType === 'time_based') {
     if (!nonEmpty(cfg.schedule)) {
       issues.push({ path: 'trigger.schedule', message: 'schedule is required' })
+    } else if (!parseSchedule(cfg.schedule)) {
+      issues.push({
+        path: 'trigger.schedule',
+        message: 'schedule must be HH:mm or a five-field cron expression',
+      })
     }
   } else if (triggerType === 'tag_added') {
     if (!nonEmpty(cfg.tag_id)) {

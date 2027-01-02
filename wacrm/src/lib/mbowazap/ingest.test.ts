@@ -392,6 +392,38 @@ describe('connection and pairing', () => {
     expect(db.rows('messages')).toHaveLength(0);
   });
 
+  it('keeps traffic of a number that is only typed into the pairing form out', async () => {
+    const { db, run, one } = setup();
+    one('whatsapp_config').mbowazap_state = 'pairing';
+    const result = await run(msg({ id: 'P1' }));
+    expect(result.rejected).toEqual([
+      expect.objectContaining({ error: `${SESSION} is still being paired` }),
+    ]);
+    expect(db.rows('messages')).toHaveLength(0);
+    expect(db.rows('contacts')).toHaveLength(0);
+
+    // Once WhatsApp confirms the link, the same batch flows.
+    expect(
+      await run(ev('connection', { status: 'connected', pairingRef: REF }), msg({ id: 'P2' }))
+    ).toEqual({ accepted: 2, rejected: [] });
+    expect(db.rows('messages')).toHaveLength(1);
+  });
+
+  it('imports the history again when the number moves to another workspace', async () => {
+    const { db, run, one } = setup();
+    const event = msg({ id: 'MOVE1' });
+    await run(event);
+    one('whatsapp_config').account_id = 'acc-2';
+    expect(await run(event)).toEqual({ accepted: 1, rejected: [] });
+    expect(db.rows('contacts').map((c) => c.account_id)).toEqual(['acc-1', 'acc-2']);
+    expect(db.rows('messages')).toHaveLength(2);
+    expect(db.rows('mbowazap_events')).toHaveLength(1);
+
+    // …and the move itself is still de-duplicated.
+    await run(event);
+    expect(db.rows('messages')).toHaveLength(2);
+  });
+
   it('binds the number on the first connect after a QR pairing', async () => {
     const { db, run, one } = setup({ session: null });
     const result = await run(
@@ -607,5 +639,14 @@ describe('storage failures', () => {
     const { db, run } = setup();
     db.failNext = { table: 'messages', op: 'upsert', error: { message: 'connection reset' } };
     await expect(run(msg({ id: 'F1' }))).rejects.toThrow(/message insert failed: connection reset/);
+  });
+
+  it('after the message is stored never cost the customer their reply', async () => {
+    const { db, run, flush, one } = setup({ brain: 'wacrm' });
+    db.failNext = { table: 'rpc', op: 'bump_conversation_on_inbound', error: { message: 'timeout' } };
+    expect(await run(msg({ id: 'F2' }))).toEqual({ accepted: 1, rejected: [] });
+    await flush();
+    expect(h.lifecycle).toHaveBeenCalledTimes(1);
+    expect(one('conversations').unread_count).toBe(1);
   });
 });

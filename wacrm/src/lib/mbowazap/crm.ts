@@ -5,8 +5,7 @@
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
-import { addContactTagAndDispatch } from '@/lib/contacts/tag-events';
+import { tagContactByName } from '@/lib/contacts/tag-by-name';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
 import type { MbowazapAccount } from './accounts';
 import type { ContactFactsEvent } from './protocol';
@@ -21,7 +20,6 @@ export const FACT_FIELDS = {
 export const MBOWAZAP_TAGS = {
   dealClosed: 'Deal closed',
   tallySubmitted: 'Tally submitted',
-  optedOut: 'Opted out',
 } as const;
 
 /** A redelivered deal.closed inside this window is the same closing. */
@@ -36,31 +34,6 @@ export interface CrmContact {
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what}: ${error.message}`);
-}
-
-/** Tag the contact by name, creating the tag on first use. */
-export async function tagContact(
-  db: SupabaseClient,
-  account: MbowazapAccount,
-  contactId: string,
-  tagName: string
-): Promise<void> {
-  const { tagIdByKey } = await resolveImportTagIds(db, {
-    accountId: account.accountId,
-    userId: account.ownerUserId,
-    tagNames: [tagName],
-    canCreateTags: true,
-  });
-  const tagId = tagIdByKey.get(tagName.toLowerCase());
-  if (!tagId) return;
-  // Fires tag_added automations only for a newly-added tag, so a
-  // redelivered event can't trigger them twice.
-  await addContactTagAndDispatch({
-    db,
-    accountId: account.accountId,
-    contactId,
-    tagId,
-  });
 }
 
 /** A name nobody chose: empty, or just the phone number. */
@@ -203,7 +176,7 @@ export async function applyDealClosed(
   now: number,
   options?: DealClosedOptions
 ): Promise<void> {
-  await tagContact(db, account, contact.id, MBOWAZAP_TAGS.dealClosed);
+  await tagContactByName(db, account, contact.id, MBOWAZAP_TAGS.dealClosed);
 
   const { data: deals, error } = await db
     .from('deals')

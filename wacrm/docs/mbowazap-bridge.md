@@ -227,7 +227,7 @@ least once.
   "Tally submitted" and "Opted out". An opt-out, like `ai.paused`, also
   sets the conversation's AI flag.
 
-Both endpoints are excluded from the Next.js middleware (`src/middleware.ts`
+Both endpoints are excluded from the Next.js middleware (`src/proxy.ts`
 matcher). They authenticate by signature, and the middleware would
 buffer media uploads and cap them at 10 MB.
 

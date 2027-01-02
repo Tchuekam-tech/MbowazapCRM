@@ -51,9 +51,13 @@ export function JarvisKnowledgeHubTab({
   const [profile, setProfile] = useState<JarvisCompanyProfile>(data.profile);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Only when the saved profile itself changes: every refresh (a website or
+  // a document was added) brings a new object, and would discard edits
+  // that are not saved yet.
+  const savedProfile = JSON.stringify(data.profile);
   useEffect(() => {
-    setProfile(data.profile);
-  }, [data.profile]);
+    setProfile(JSON.parse(savedProfile) as JarvisCompanyProfile);
+  }, [savedProfile]);
 
   // Website connector state
   const [siteUrl, setSiteUrl] = useState('');

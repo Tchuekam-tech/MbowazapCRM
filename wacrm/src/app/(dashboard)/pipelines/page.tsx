@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { Pipeline, PipelineStage, Deal } from "@/types";
 import { PipelineBoard } from "@/components/pipelines/pipeline-board";
 import { PipelineSettings } from "@/components/pipelines/pipeline-settings";
@@ -81,11 +82,13 @@ export default function PipelinesPage() {
       .from("pipelines")
       .select("*")
       .order("created_at");
+    // Null, not an empty list: an account whose pipelines could not be read
+    // must not be given another default one.
     if (error) {
       console.error("Failed to load pipelines:", error.message);
-      return [];
+      return null;
     }
-    return data ?? [];
+    return (data ?? []) as Pipeline[];
   }, [supabase]);
 
   const loadStages = useCallback(
@@ -102,12 +105,15 @@ export default function PipelinesPage() {
 
   const loadDeals = useCallback(
     async (pipelineId: string) => {
-      const { data } = await supabase
-        .from("deals")
-        .select("*, contact:contacts(*), assignee:profiles!deals_assigned_to_fkey(*)")
-        .eq("pipeline_id", pipelineId)
-        .order("created_at", { ascending: false });
-      return (data ?? []) as Deal[];
+      return fetchAllRows<Deal>((from, to) =>
+        supabase
+          .from("deals")
+          .select("*, contact:contacts(*), assignee:profiles!deals_assigned_to_fkey(*)")
+          .eq("pipeline_id", pipelineId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      );
     },
     [supabase],
   );
@@ -150,13 +156,20 @@ export default function PipelinesPage() {
       setLoading(true);
       let list = await loadPipelines();
 
-      if (list.length === 0 && !seedAttempted.current) {
+      // Without the account there is nothing to attach a pipeline to yet;
+      // this effect runs again once the profile has loaded.
+      if (list?.length === 0 && accountId && !seedAttempted.current) {
         seedAttempted.current = true;
         const seeded = await seedDefaultPipeline();
         if (seeded) list = await loadPipelines();
       }
 
       if (cancelled) return;
+      if (!list) {
+        toast.error(t("toastFailedLoad"));
+        setLoading(false);
+        return;
+      }
       setPipelines(list);
       if (list.length > 0) {
         setSelectedPipelineId((prev) =>
@@ -170,7 +183,7 @@ export default function PipelinesPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadPipelines, seedDefaultPipeline]);
+  }, [loadPipelines, seedDefaultPipeline, accountId, t]);
 
   // Load stages + deals whenever selected pipeline changes.
   // Clearing on no-selection is a legitimate sync with URL/prop
@@ -185,21 +198,27 @@ export default function PipelinesPage() {
     }
     let cancelled = false;
     (async () => {
-      const [s, d] = await Promise.all([
-        loadStages(selectedPipelineId),
-        loadDeals(selectedPipelineId),
-      ]);
-      if (cancelled) return;
-      setStages(s);
-      setDeals(d);
+      try {
+        const [s, d] = await Promise.all([
+          loadStages(selectedPipelineId),
+          loadDeals(selectedPipelineId),
+        ]);
+        if (cancelled) return;
+        setStages(s);
+        setDeals(d);
+      } catch (err) {
+        console.error("Failed to load deals:", err);
+        if (!cancelled) toast.error(t("toastFailedLoad"));
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedPipelineId, loadStages, loadDeals]);
+  }, [selectedPipelineId, loadStages, loadDeals, t]);
 
   const refreshPipelines = useCallback(async () => {
     const list = await loadPipelines();
+    if (!list) return;
     setPipelines(list);
     if (list.length === 0) setSelectedPipelineId("");
     else if (!list.some((p) => p.id === selectedPipelineId))
@@ -213,8 +232,13 @@ export default function PipelinesPage() {
 
   const refreshDeals = useCallback(async () => {
     if (!selectedPipelineId) return;
-    setDeals(await loadDeals(selectedPipelineId));
-  }, [loadDeals, selectedPipelineId]);
+    try {
+      setDeals(await loadDeals(selectedPipelineId));
+    } catch (err) {
+      console.error("Failed to load deals:", err);
+      toast.error(t("toastFailedLoad"));
+    }
+  }, [loadDeals, selectedPipelineId, t]);
 
   const handleDealMoved = useCallback(
     async (dealId: string, newStageId: string) => {
@@ -222,11 +246,13 @@ export default function PipelinesPage() {
       setDeals((prev) =>
         prev.map((d) => (d.id === dealId ? { ...d, stage_id: newStageId } : d)),
       );
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("deals")
         .update({ stage_id: newStageId })
-        .eq("id", dealId);
-      if (error) {
+        .eq("id", dealId)
+        .select("id");
+      // A viewer's update is not an error, it just changes nothing.
+      if (error || data.length === 0) {
         toast.error(t("toastFailedMoveDeal"));
         refreshDeals();
       }

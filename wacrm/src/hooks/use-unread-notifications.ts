@@ -13,6 +13,7 @@ let activeGeneration = 0;
 let channelSeq = 0;
 let activeChannel: RealtimeChannel | null = null;
 let activeClient: SupabaseClient | null = null;
+let recountTimer: ReturnType<typeof setTimeout> | undefined;
 
 function emit() {
   for (const listener of listeners) {
@@ -32,7 +33,7 @@ function startSubscription() {
   const supabase = createClient();
   activeClient = supabase;
 
-  (async () => {
+  const recount = async () => {
     // head:true skips fetching rows — we only need the `count`
     // supabase-js returns alongside the (empty) response body.
     const { count: unreadCount, error } = await supabase
@@ -41,7 +42,8 @@ function startSubscription() {
       .is("read_at", null);
     if (gen !== activeGeneration || error) return;
     setCount(unreadCount ?? 0);
-  })();
+  };
+  void recount();
 
   // Unique monotonic channel topic avoids @supabase/realtime-js throwing
   // "cannot add `postgres_changes` callbacks ... after `subscribe()`"
@@ -59,19 +61,14 @@ function startSubscription() {
           if (payload.eventType === "INSERT") {
             const row = payload.new as Notification;
             if (!row.read_at) setCount((n) => n + 1);
-          } else if (payload.eventType === "UPDATE") {
-            const newRow = payload.new as Notification;
-            const oldRow = (payload.old ?? {}) as Partial<Notification>;
-            // Guard against double-decrement if an already-read row is updated again
-            if (newRow.read_at && !oldRow.read_at) {
-              setCount((n) => Math.max(0, n - 1));
-            } else if (!newRow.read_at && oldRow.read_at) {
-              setCount((n) => n + 1);
-            }
-          } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<Notification>;
-            if (!oldRow.read_at) setCount((n) => Math.max(0, n - 1));
+            return;
           }
+          // With RLS on, Realtime sends only the id of the old row, and
+          // sends deletions to everyone: neither says whether the row was
+          // ours or unread. So count again, once per burst ("mark all
+          // read" updates many rows).
+          clearTimeout(recountTimer);
+          recountTimer = setTimeout(() => void recount(), 250);
         },
       )
       .subscribe();
@@ -82,6 +79,7 @@ function startSubscription() {
 
 function stopSubscription() {
   activeGeneration += 1;
+  clearTimeout(recountTimer);
   if (activeChannel && activeClient) {
     void activeClient.removeChannel(activeChannel);
   }

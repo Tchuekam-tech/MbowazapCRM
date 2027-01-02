@@ -4,8 +4,9 @@ const h = vi.hoisted(() => ({
   takeover: vi.fn(),
   resume: vi.fn(),
   setContactAi: vi.fn(),
+  assigned: vi.fn(),
   state: {
-    conv: { id: 'conv-1' } as { id: string } | null,
+    conv: null as { id: string; contact_id: string; assigned_agent_id: string | null } | null,
     contact: { phone: '237690000001', wa_lid: null } as {
       phone: string | null
       wa_lid: string | null
@@ -41,7 +42,7 @@ function fakeSupabase() {
         },
         maybeSingle: async () => {
           if (table === 'whatsapp_config') return { data: h.state.waCfg, error: null }
-          if (cols === 'id') return { data: h.state.conv, error: null }
+          if (cols.startsWith('id,')) return { data: h.state.conv, error: null }
           if (cols.startsWith('contact_id')) {
             return { data: { contact_id: 'ct-1', contacts: h.state.contact }, error: null }
           }
@@ -73,6 +74,13 @@ vi.mock('@/lib/mbowazap/client', () => ({
   createMbowazapClient: () => ({ setContactAi: h.setContactAi }),
 }))
 
+vi.mock('@/lib/automations/engine', () => ({ dispatchConversationAssigned: h.assigned }))
+
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: (task: () => unknown) => task(),
+}))
+
 import { POST } from './route'
 
 function post(body: unknown) {
@@ -88,7 +96,8 @@ function post(body: unknown) {
 beforeEach(() => {
   vi.stubEnv('MBOWAZAP_BOT_URL', 'https://bot.example.com')
   vi.stubEnv('MBOWAZAP_SECRET', '0123456789abcdef0123456789abcdef')
-  h.state.conv = { id: 'conv-1' }
+  h.assigned.mockClear()
+  h.state.conv = { id: 'conv-1', contact_id: 'ct-1', assigned_agent_id: null }
   h.state.contact = { phone: '237690000001', wa_lid: null }
   h.state.waCfg = { provider: 'meta', mbowazap_session: null }
   h.state.after = {
@@ -161,10 +170,23 @@ describe('POST /api/ai/autoreply/[conversationId]', () => {
       table: 'conversations',
       patch: { assigned_agent_id: 'user-1' },
     })
+    expect(h.assigned).toHaveBeenCalledWith({
+      accountId: 'acct-1',
+      contactId: 'ct-1',
+      conversationId: 'conv-1',
+      agentId: 'user-1',
+    })
 
     h.takeover.mockResolvedValue({ state: 'human_handling', version: 1, persisted: false })
     res = await post({ paused: true, assign_to_me: true })
     expect(res.status).toBe(500)
+    expect(h.assigned).toHaveBeenCalledOnce()
+  })
+
+  it('does not announce an assignment the caller already had', async () => {
+    h.state.conv = { id: 'conv-1', contact_id: 'ct-1', assigned_agent_id: 'user-1' }
+    await post({ paused: true, assign_to_me: true })
+    expect(h.assigned).not.toHaveBeenCalled()
   })
 
   it('pauses Davila under every identity the contact is known by', async () => {

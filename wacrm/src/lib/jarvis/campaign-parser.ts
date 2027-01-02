@@ -52,6 +52,9 @@ const COUNTRY_NSN_LENGTHS: Record<string, readonly number[]> = {
   '1': [10], // US / Canada
 };
 
+/** Countries whose leading 0 is part of the number, not a trunk prefix. */
+const KEEPS_LEADING_ZERO = new Set(['225', '242']);
+
 /**
  * Normalizes a raw phone candidate into digits-only E.164 (without '+'),
  * or null if invalid.
@@ -109,7 +112,10 @@ export function normalizeCampaignPhone(
 
   // Local national number when account country code is known (e.g. 673395493 with defaultCc=237)
   if (defaultCc) {
-    const localDigits = bareDigits.startsWith('0') ? bareDigits.slice(1) : bareDigits;
+    const localDigits =
+      bareDigits.startsWith('0') && !KEEPS_LEADING_ZERO.has(defaultCc)
+        ? bareDigits.slice(1)
+        : bareDigits;
     const candidate = defaultCc + localDigits;
     const validLengths = COUNTRY_NSN_LENGTHS[defaultCc];
     if (validLengths ? validLengths.includes(localDigits.length) : isValidE164(candidate)) {
@@ -603,10 +609,10 @@ export function renderCampaignMessage(
   }
 
   return out
-    .replace(/\{\{\s*name\s*\}\}/gi, cleanName || 'à vous')
-    .replace(/\{\{\s*first_name\s*\}\}/gi, firstName || cleanName || 'there')
-    .replace(/\{\{\s*company\s*\}\}/gi, company || 'votre entreprise')
-    .replace(/\{\{\s*phone\s*\}\}/gi, recipient.phone || '')
+    .replace(/\{\{\s*name\s*\}\}/gi, () => cleanName || 'à vous')
+    .replace(/\{\{\s*first_name\s*\}\}/gi, () => firstName || cleanName || 'there')
+    .replace(/\{\{\s*company\s*\}\}/gi, () => company || 'votre entreprise')
+    .replace(/\{\{\s*phone\s*\}\}/gi, () => recipient.phone || '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

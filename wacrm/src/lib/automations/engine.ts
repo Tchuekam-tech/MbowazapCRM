@@ -7,6 +7,7 @@ import type {
   KeywordMatchTriggerConfig,
   InteractiveReplyTriggerConfig,
   TagTriggerConfig,
+  TimeBasedTriggerConfig,
   SendMessageStepConfig,
   SendButtonsStepConfig,
   SendListStepConfig,
@@ -25,7 +26,8 @@ import { engineSendText, engineSendTemplate, engineSendInteractive } from './met
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isAutomationBlockedError } from '@/lib/ai/reply-control'
-import { isOptOutTagName } from '@/lib/contacts/opt-out'
+import { isContactOptedOut } from '@/lib/contacts/opt-out'
+import { isTimeZone, latestDueSlot, wallClock } from './schedule'
 
 // ------------------------------------------------------------
 // Public API
@@ -42,7 +44,7 @@ export interface AutomationContext {
   tag_id?: string
   /** Agent the conversation was assigned to, for conversation_assigned. */
   agent_id?: string
-  /** Button / list-row id the customer tapped, for interactive_reply. */
+  /** Button / list-row id the customer picked, for interactive_reply. */
   interactive_reply_id?: string
   /** Whether outbound messages should be suppressed (e.g. Davila is active). */
   suppressReplies?: boolean
@@ -84,8 +86,11 @@ export interface DispatchInput {
  * Must never throw — callers use fire-and-forget from the webhook.
  * All errors are caught and logged; per-automation failures are
  * recorded into automation_logs with status='failed'.
+ *
+ * Resolves to how many automations the trigger matched.
  */
-export async function runAutomationsForTrigger(input: DispatchInput): Promise<void> {
+export async function runAutomationsForTrigger(input: DispatchInput): Promise<number> {
+  let matched = 0
   try {
     const db = supabaseAdmin()
 
@@ -105,11 +110,11 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
         .maybeSingle()
       if (ownErr) {
         console.error('[automations] contact ownership check failed:', ownErr)
-        return
+        return 0
       }
       if (!owned) {
         console.warn('[automations] contact not in account, refusing dispatch', input.contactId)
-        return
+        return 0
       }
     }
 
@@ -131,7 +136,7 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
           '[automations] conversation not in account/contact, refusing dispatch',
           input.context.conversation_id,
         )
-        return
+        return 0
       }
     }
 
@@ -144,12 +149,13 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
 
     if (error) {
       console.error('[automations] fetch failed:', error)
-      return
+      return 0
     }
-    if (!automations || automations.length === 0) return
+    if (!automations || automations.length === 0) return 0
 
     for (const automation of automations as Automation[]) {
       if (!triggerMatches(automation, input.context)) continue
+      matched += 1
       try {
         await executeAutomation(automation, input)
       } catch (err) {
@@ -159,6 +165,86 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
   } catch (err) {
     console.error('[automations] dispatch failed:', err)
   }
+  return matched
+}
+
+/**
+ * Tell automations a conversation was given to someone. Call it only when
+ * the assignee changed. Two automations assigning back and forth stop at
+ * the same depth as chained tags.
+ */
+export async function dispatchConversationAssigned(input: {
+  accountId: string
+  contactId: string | null
+  conversationId: string
+  agentId: string
+  context?: AutomationContext
+}): Promise<void> {
+  const depth = getTagChainDepth(input.context)
+  if (depth >= MAX_TAG_CHAIN_DEPTH) {
+    console.warn('[automations] conversation_assigned chain depth limit reached', {
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+    })
+    return
+  }
+  await runAutomationsForTrigger({
+    accountId: input.accountId,
+    triggerType: 'conversation_assigned',
+    contactId: input.contactId,
+    context: {
+      ...input.context,
+      conversation_id: input.conversationId,
+      agent_id: input.agentId,
+      vars: { ...(input.context?.vars ?? {}), _tag_chain_depth: depth + 1 },
+    },
+  })
+}
+
+/**
+ * Run the `time_based` automations whose schedule came round since the
+ * last tick. There is no customer behind a clock, so these runs have no
+ * contact. Each slot is claimed on the row first: overlapping ticks run it
+ * once.
+ */
+export async function runDueScheduledAutomations(now = new Date()): Promise<number> {
+  const db = supabaseAdmin()
+  const { data, error } = await db
+    .from('automations')
+    .select('*')
+    .eq('trigger_type', 'time_based')
+    .eq('is_active', true)
+  if (error) throw new Error(`scheduled automations scan failed: ${error.message}`)
+
+  let ran = 0
+  for (const automation of (data ?? []) as Automation[]) {
+    const cfg = (automation.trigger_config ?? {}) as Partial<TimeBasedTriggerConfig>
+    const slot = latestDueSlot(cfg.schedule, cfg.timezone, now)
+    // Created or edited after the slot: the first run is the next one.
+    if (!slot || Date.parse(automation.updated_at) > slot.getTime() + 59_999) continue
+    const { data: claimed, error: claimError } = await db
+      .from('automations')
+      .update({ last_executed_at: now.toISOString() })
+      .eq('id', automation.id)
+      .eq('is_active', true)
+      .or(`last_executed_at.is.null,last_executed_at.lt.${slot.toISOString()}`)
+      .select('id')
+    if (claimError) {
+      console.error('[automations] could not claim a scheduled run:', automation.id, claimError)
+      continue
+    }
+    if (!claimed || claimed.length === 0) continue
+    try {
+      await executeAutomation(automation, {
+        accountId: automation.account_id,
+        triggerType: 'time_based',
+      })
+      ran += 1
+    } catch (err) {
+      console.error('[automations] scheduled run failed:', automation.id, err)
+    }
+  }
+  return ran
 }
 
 /**
@@ -312,6 +398,8 @@ interface ExecuteArgs {
   then: Continuation[]
   /** Step results of this pass, written to the log once at the end. */
   results: AutomationLogStepResult[]
+  /** What `{{ contact.* }}` reads; loaded only for steps that mention it. */
+  contact?: Record<string, unknown>
 }
 
 /** Run a scope, then whatever was waiting on it, and record the pass. */
@@ -430,7 +518,7 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<Outcome> {
         continue
       }
 
-      const detail = await runStep(step, args)
+      const detail = await runStep(step, await withContactFields(step, args))
       results.push({
         step_id: step.id,
         step_type: step.step_type,
@@ -472,17 +560,7 @@ async function shouldSkipOutboundMessage(
     return 'skipped: replies suppressed by conversational brain'
   }
   if (args.contactId) {
-    const { data: tagRows, error } = await db
-      .from('contact_tags')
-      .select('tag_id, tags!inner(name)')
-      .eq('contact_id', args.contactId)
-    // Not knowing is not permission to message them.
-    if (error) throw new Error(`opt-out check failed: ${error.message}`)
-    const optedOut = (tagRows ?? []).some((row) => {
-      const tag = (row as { tags?: { name?: string } | { name?: string }[] }).tags
-      return isOptOutTagName((Array.isArray(tag) ? tag[0] : tag)?.name)
-    })
-    if (optedOut) {
+    if (await isContactOptedOut(db, args.contactId)) {
       return 'skipped: contact has opted out'
     }
   }
@@ -628,13 +706,19 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const cfg = step.step_config as AssignConversationStepConfig
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
       let agentId = cfg.agent_id
+      const { data: current, error: currentError } = await db
+        .from('conversations')
+        .select('id, assigned_agent_id')
+        .eq('account_id', args.automation.account_id)
+        .eq('contact_id', args.contactId)
+        .maybeSingle()
+      if (currentError) throw new Error(`could not load the conversation: ${currentError.message}`)
+      if (!current) return 'no conversation to assign'
       if (cfg.mode === 'round_robin') {
-        const { data: profiles } = await db
-          .from('profiles')
-          .select('user_id')
-          .eq('account_id', args.automation.account_id)
-          .limit(1)
-        agentId = profiles?.[0]?.user_id
+        agentId = await nextRoundRobinAgent(
+          args.automation.account_id,
+          current.assigned_agent_id,
+        )
       } else if (agentId) {
         // Verify the target agent is a member of this account.
         const { data: member } = await db
@@ -650,8 +734,17 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         .from('conversations')
         .update({ assigned_agent_id: agentId })
         .eq('account_id', args.automation.account_id)
-        .eq('contact_id', args.contactId)
+        .eq('id', current.id)
       if (error) throw new Error(`could not assign conversation: ${error.message}`)
+      if (current.assigned_agent_id !== agentId) {
+        await dispatchConversationAssigned({
+          accountId: args.automation.account_id,
+          contactId: args.contactId,
+          conversationId: current.id,
+          agentId,
+          context: args.context,
+        })
+      }
       return `assigned to ${agentId}`
     }
 
@@ -983,7 +1076,8 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'message_content': {
       const text = (args.context.message_text ?? '').toString()
-      return text.toLowerCase().includes((cfg.value ?? '').toLowerCase())
+      const needle = (cfg.value || cfg.operand || '').trim().toLowerCase()
+      return needle !== '' && text.toLowerCase().includes(needle)
     }
     case 'time_of_day': {
       // operand form "HH:mm-HH:mm" — true if now is within that window
@@ -991,7 +1085,10 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       const [from, to] = (cfg.operand ?? '').split('-')
       if (!from || !to) return false
       const now = new Date()
-      const mins = now.getHours() * 60 + now.getMinutes()
+      const { hour, minute } = isTimeZone(cfg.timezone)
+        ? wallClock(now, cfg.timezone)
+        : { hour: now.getHours(), minute: now.getMinutes() }
+      const mins = hour * 60 + minute
       const parse = (s: string) => {
         const [h, m] = s.split(':').map(Number)
         return (h || 0) * 60 + (m || 0)
@@ -1005,9 +1102,57 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
   }
 }
 
+/**
+ * The member who can answer customers and has the least on their plate:
+ * that keeps the share even as people join, leave or finish at different
+ * speeds. Ties go to whoever joined first. Someone already on the
+ * conversation keeps it.
+ */
+async function nextRoundRobinAgent(
+  accountId: string,
+  current: string | null,
+): Promise<string | undefined> {
+  const db = supabaseAdmin()
+  const { data: members, error } = await db
+    .from('profiles')
+    .select('user_id')
+    .eq('account_id', accountId)
+    .in('account_role', ['owner', 'admin', 'agent'])
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(`could not load the team: ${error.message}`)
+  if (current && members?.some((m) => m.user_id === current)) return current
+  const load = await Promise.all(
+    (members ?? []).map(async ({ user_id }) => {
+      const { count, error: countError } = await db
+        .from('conversations')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+        .eq('assigned_agent_id', user_id)
+        .neq('status', 'closed')
+      if (countError) throw new Error(`could not count open work: ${countError.message}`)
+      return { userId: user_id as string, open: count ?? 0 }
+    }),
+  )
+  return load.sort((a, b) => a.open - b.open)[0]?.userId
+}
+
 function waitMs(cfg: WaitStepConfig): number {
   const unitMs = cfg.unit === 'days' ? 86_400_000 : cfg.unit === 'hours' ? 3_600_000 : 60_000
   return Math.max(1_000, cfg.amount * unitMs)
+}
+
+const CONTACT_FIELDS = new Set(['id', 'name', 'phone', 'email', 'company'])
+
+async function withContactFields(step: AutomationStep, args: ExecuteArgs): Promise<ExecuteArgs> {
+  if (!args.contactId || !/\{\{\s*contact\./.test(JSON.stringify(step.step_config))) return args
+  const { data, error } = await supabaseAdmin()
+    .from('contacts')
+    .select([...CONTACT_FIELDS].join(', '))
+    .eq('id', args.contactId)
+    .eq('account_id', args.automation.account_id)
+    .maybeSingle()
+  if (error) throw new Error(`could not load the contact: ${error.message}`)
+  return { ...args, contact: (data as unknown as Record<string, unknown> | null) ?? {} }
 }
 
 function interpolate(
@@ -1019,6 +1164,7 @@ function interpolate(
     const [ns, prop] = String(key).split('.')
     if (ns === 'message' && prop === 'text') return escape(String(args.context.message_text ?? ''))
     if (ns === 'vars' && prop) return escape(String(args.context.vars?.[prop] ?? ''))
+    if (ns === 'contact' && CONTACT_FIELDS.has(prop)) return escape(String(args.contact?.[prop] ?? ''))
     return ''
   })
 }

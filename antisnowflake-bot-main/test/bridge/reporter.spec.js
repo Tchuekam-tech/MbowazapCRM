@@ -3,13 +3,19 @@ const assert = require('node:assert/strict');
 const {
     extractChatRef,
     inspectMessageContent,
-    createReporter,
+    createReporter: createReporterWith,
 } = require('../../lib/bridge/reporter');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createBridgeState } = require('../../lib/bridge/state');
 const { deterministicEventId } = require('../../lib/bridge/protocol');
+
+/** Reporters under test never touch the real data/bridge folder. */
+function createReporter(options) {
+    const state = createBridgeState({ baseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'reporter-state-')) });
+    return createReporterWith({ state, ...options });
+}
 
 const SESSION = '237699999999';
 const CUSTOMER_PHONE = '237611111111';
@@ -393,10 +399,12 @@ test('reaction handling: reports reactions and reaction clearing', () => {
     const client = mockWacrmClient();
     const reporter = createReporter({ getClient: () => client });
 
+    // Baileys: `key` is the message reacted to, `reaction.key` the reaction message.
+    const customerJid = `${CUSTOMER_PHONE}@s.whatsapp.net`;
     reporter.reportReaction(SESSION, {
-        key: { id: 'REACT_MSG_1', remoteJid: `${CUSTOMER_PHONE}@s.whatsapp.net`, fromMe: false },
+        key: { id: 'ORIG_MSG_001', remoteJid: customerJid, fromMe: true },
         reaction: {
-            key: { id: 'ORIG_MSG_001', fromMe: false },
+            key: { id: 'REACT_MSG_1', remoteJid: customerJid, fromMe: false },
             text: '🔥',
         },
     });
@@ -410,15 +418,39 @@ test('reaction handling: reports reactions and reaction clearing', () => {
 
     // Reaction clearing (empty emoji)
     reporter.reportReaction(SESSION, {
-        key: { id: 'REACT_MSG_2', remoteJid: `${CUSTOMER_PHONE}@s.whatsapp.net`, fromMe: false },
+        key: { id: 'ORIG_MSG_001', remoteJid: customerJid, fromMe: true },
         reaction: {
-            key: { id: 'ORIG_MSG_001', fromMe: false },
+            key: { id: 'REACT_MSG_2', remoteJid: customerJid, fromMe: false },
             text: '',
         },
     });
 
     assert.equal(client.emitted.length, 2);
     assert.equal(client.emitted[1].payload.emoji, '');
+    assert.equal(client.emitted[1].payload.targetId, 'ORIG_MSG_001');
+});
+
+test('reactions: both Baileys copies share one event id, a repeated emoji gets a new one', async () => {
+    const client = mockWacrmClient();
+    const reporter = createReporter({ getClient: () => client });
+    const customerJid = `${CUSTOMER_PHONE}@s.whatsapp.net`;
+    const target = { id: 'ORIG_MSG_001', remoteJid: customerJid, fromMe: true };
+
+    const react = async (id, text) => {
+        const key = { id, remoteJid: customerJid, fromMe: false };
+        await reporter.processMessage(SESSION, { key, message: { reactionMessage: { key: target, text } } });
+        reporter.reportReaction(SESSION, { key: target, reaction: { key, text } });
+    };
+    await react('R1', '👍');
+    await react('R2', ''); // removed
+    await react('R3', '👍'); // put back: wacrm must not take it for R1
+
+    const ids = client.emitted.map((e) => e.eventId);
+    assert.equal(ids.length, 6);
+    assert.equal(new Set(ids).size, 3);
+    assert.equal(ids[0], ids[1]);
+    assert.notEqual(ids[0], ids[4]);
+    assert.ok(client.emitted.every((e) => e.payload.targetId === 'ORIG_MSG_001'));
 });
 
 test('connection reporting: reports connected, disconnected, and logged_out with pairingRef', () => {
@@ -482,6 +514,26 @@ test('business CRM events: reports deal closed, facts, tally submitted, opt-out,
     const pauseEvent = client.emitted[4];
     assert.equal(pauseEvent.type, 'ai.paused');
     assert.equal(pauseEvent.payload.until, 1727140000000);
+});
+
+test('CRM events that can happen again get a fresh id each time', () => {
+    const client = mockWacrmClient();
+    const reporter = createReporter({ getClient: () => client, now: () => 1727140000000 });
+    const chat = { phone: CUSTOMER_PHONE };
+
+    for (let i = 0; i < 2; i++) {
+        reporter.reportContactOptedOut(SESSION, chat); // STOP, re-subscribed, STOP
+        reporter.reportAiPaused(SESSION, chat, null);
+        reporter.reportDealClosed(SESSION, chat, { pack: 'business' });
+        reporter.reportContactFacts(SESSION, chat, { name: 'Jean' });
+    }
+    assert.equal(new Set(client.emitted.map((e) => e.eventId)).size, 8);
+
+    // One external order is one sale, however often it is reported.
+    client.emitted.length = 0;
+    reporter.reportDealClosed(SESSION, chat, { externalDealId: 'ord-1' });
+    reporter.reportDealClosed(SESSION, chat, { externalDealId: 'ord-1' });
+    assert.equal(client.emitted[0].eventId, client.emitted[1].eventId);
 });
 
 test('idempotency: identical WhatsApp event produces the same deterministic eventId across runs', () => {

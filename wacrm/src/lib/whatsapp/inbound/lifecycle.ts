@@ -1,15 +1,19 @@
 // ============================================================
-// Post-save fan-out for an accepted inbound message: Flows, then
-// automations, then the AI auto-reply, then the public webhook.
+// Post-save fan-out for an accepted inbound message: opt-out requests,
+// Flows, then automations, then the AI auto-reply, then the public webhook.
 // Shared by the Meta webhook and the MboWazap events endpoint.
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
+import { abortInFlightAi } from '@/lib/ai/reply-control';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
-import { dispatchInboundToFlows } from '@/lib/flows/engine';
+import { isOptOutRequest } from '@/lib/contacts/opt-out';
+import { markContactOptedOut } from '@/lib/contacts/tag-by-name';
+import { dispatchInboundToFlows, endActiveFlowRun } from '@/lib/flows/engine';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import { handleMarketingInboundEffects } from '@/lib/marketing/drip-engine';
+import { resolveTypedReply } from './typed-reply';
 
 export interface InboundLifecycleParams {
   accountId: string;
@@ -20,6 +24,7 @@ export interface InboundLifecycleParams {
   messageId: string;
   contentType: string;
   contentText: string | null;
+  /** The option the customer tapped. Typed answers are resolved here. */
   interactiveReplyId: string | null;
   isFirstInboundMessage: boolean;
   wasContactCreated: boolean;
@@ -49,6 +54,35 @@ export async function dispatchInboundLifecycle(
     wasContactCreated,
     replyEngines = true,
   } = params;
+
+  // "2" or "Pricing" typed in answer to a menu picks that option, exactly
+  // like a tap. It stays a text message for everything else.
+  const typedReplyId =
+    interactiveReplyId || contentType !== 'text'
+      ? null
+      : await resolveTypedReply(db, conversationId, messageId, contentText).catch((err) => {
+          console.error('[inbound] typed reply lookup failed:', err);
+          return null;
+        });
+
+  // A customer who writes STOP comes off every outbound list before
+  // anything else reacts to the message, whichever engine answers this
+  // number. Picking a menu option that happens to be called "Stop" is not
+  // an opt-out.
+  const optedOut =
+    !interactiveReplyId && !typedReplyId && contentType === 'text' && isOptOutRequest(contentText);
+  if (optedOut) {
+    try {
+      await markContactOptedOut(db, { accountId, ownerUserId: configOwnerUserId }, contactId);
+    } catch (err) {
+      console.error('[inbound] recording an opt-out failed:', contactId, err);
+    }
+    // Otherwise the flow would answer STOP with its question again.
+    await abortInFlightAi(conversationId, 'customer_opted_out');
+    await endActiveFlowRun(accountId, contactId, 'customer_opted_out').catch((err) =>
+      console.error('[inbound] ending the flow on opt-out failed:', err)
+    );
+  }
 
   // ============================================================
   // Flow runner dispatch.
@@ -86,6 +120,7 @@ export async function dispatchInboundLifecycle(
         : {
             kind: 'text',
             text: contentText ?? '',
+            reply_id: typedReplyId,
             meta_message_id: messageId,
           },
       isFirstInboundMessage,
@@ -109,11 +144,10 @@ export async function dispatchInboundLifecycle(
   // message — see the comment block above.
   if (!flowConsumed) {
     automationTriggers.push('new_message_received', 'keyword_match');
-    // Interactive tap → fire the interactive_reply trigger too (only
-    // meaningful when a button/list reply actually arrived). Enables
-    // automation-only chained menus; when a Flow owns the menu it will
-    // have consumed the reply and this is skipped.
-    if (interactiveReplyId) {
+    // Menu answer, tapped or typed → fire the interactive_reply trigger
+    // too. Enables automation-only chained menus; when a Flow owns the
+    // menu it will have consumed the reply and this is skipped.
+    if (interactiveReplyId || typedReplyId) {
       automationTriggers.push('interactive_reply');
     }
   }
@@ -135,28 +169,41 @@ export async function dispatchInboundLifecycle(
   // owns its own try/catch and never throws; the `.catch` is
   // belt-and-braces so one trigger type's failure can't skip the rest
   // of the loop.
+  let menuAnswered = false;
   for (const triggerType of automationTriggers) {
-    await runAutomationsForTrigger({
+    const matched = await runAutomationsForTrigger({
       accountId,
       triggerType,
       contactId,
       context: {
         message_text: inboundText,
         conversation_id: conversationId,
-        // Only set on interactive taps; drives the interactive_reply
+        // Only set on menu answers; drives the interactive_reply
         // trigger's exact-id match.
-        interactive_reply_id: interactiveReplyId ?? undefined,
+        interactive_reply_id: interactiveReplyId ?? typedReplyId ?? undefined,
         suppressReplies: !replyEngines,
       },
-    }).catch((err) => console.error('[automations] dispatch failed:', err));
+    }).catch((err) => {
+      console.error('[automations] dispatch failed:', err);
+      return 0;
+    });
+    if (triggerType === 'interactive_reply' && matched > 0) menuAnswered = true;
   }
 
   // AI auto-reply. Runs only for plain-text inbound the deterministic
-  // flow runner did NOT consume (flows win over the LLM), and only when
-  // the account has enabled it. Awaited inside `after()` (same reason as
-  // the webhook dispatch below); `dispatchInboundToAiReply` owns its
-  // eligibility gates + try/catch and never throws.
-  if (replyEngines && !flowConsumed && !interactiveReplyId && inboundText.trim()) {
+  // flow runner did NOT consume (flows win over the LLM) and no automation
+  // answered as a menu choice, and only when the account has enabled it. A
+  // customer who just opted out gets no AI answer. Awaited inside `after()`
+  // (same reason as the webhook dispatch below); `dispatchInboundToAiReply`
+  // owns its eligibility gates + try/catch and never throws.
+  if (
+    replyEngines &&
+    !flowConsumed &&
+    !interactiveReplyId &&
+    !menuAnswered &&
+    !optedOut &&
+    inboundText.trim()
+  ) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId,

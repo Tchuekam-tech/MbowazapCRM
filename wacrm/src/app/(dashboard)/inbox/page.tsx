@@ -3,6 +3,7 @@
 import { Suspense, useState, useCallback, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { addStoredMessage, mergeLoadedMessages, withLatestMessage } from "@/lib/inbox/realtime";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
@@ -235,15 +236,7 @@ function InboxPageInner() {
           activeConversation &&
           newMsg.conversation_id === activeConversation.id
         ) {
-          setMessages((prev) => {
-            // Avoid duplicates
-            if (prev.some((m) => m.id === newMsg.id)) return prev;
-            // Replace optimistic message if it exists
-            const withoutOptimistic = prev.filter(
-              (m) => !m.id.startsWith("temp-")
-            );
-            return [...withoutOptimistic, newMsg];
-          });
+          setMessages((prev) => addStoredMessage(prev, newMsg));
         }
 
         // Update conversation list preview. We need to know *synchronously*
@@ -255,15 +248,7 @@ function InboxPageInner() {
           setConversations((prev) =>
             prev.map((c) =>
               c.id === newMsg.conversation_id
-                ? {
-                  ...c,
-                  last_message_text: newMsg.content_text ?? "",
-                  last_message_at: newMsg.created_at,
-                  unread_count:
-                    activeConversation?.id === newMsg.conversation_id
-                      ? 0
-                      : c.unread_count + 1,
-                }
+                ? withLatestMessage(c, newMsg, activeConversation?.id === c.id)
                 : c,
             ),
           );
@@ -538,7 +523,7 @@ function InboxPageInner() {
 
 
   const handleMessagesLoaded = useCallback((loaded: Message[]) => {
-    setMessages(loaded);
+    setMessages((prev) => mergeLoadedMessages(prev, loaded));
   }, []);
 
   const handleNewMessage = useCallback((msg: Message) => {
@@ -678,7 +663,7 @@ function InboxPageInner() {
             On mobile (<lg), surfaced via the inline header button & slide-over drawer. */}
         {contactPanelOpen && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar key={activeContact?.id} contact={activeContact} />
           </div>
         )}
       </div>
@@ -693,7 +678,7 @@ function InboxPageInner() {
             <SheetTitle>Contact Details</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar key={activeContact?.id} contact={activeContact} />
           </div>
         </SheetContent>
       </Sheet>

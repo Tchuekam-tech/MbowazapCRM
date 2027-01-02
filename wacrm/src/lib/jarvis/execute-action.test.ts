@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { JarvisActionRecord } from '@/types/jarvis';
+import { FakeDb } from '@/lib/mbowazap/testing/fake-supabase';
 import { executeJarvisAction } from './autonomous-engine';
 
 /** `contactInAccount` decides what the account-scoped contact lookup finds. */
@@ -54,5 +55,27 @@ describe('executeJarvisAction: tag_contact', () => {
     const done = await executeJarvisAction(db, 'a1', action, 'u1');
     expect(done.status).toBe('failed');
     expect(upserts).toEqual([]);
+  });
+});
+
+describe('executeJarvisAction: send_whatsapp_followup', () => {
+  it('writes to nobody who asked us to stop', async () => {
+    const db = new FakeDb();
+    db.seed('accounts', [{ id: 'a1', owner_user_id: 'u1' }]);
+    db.seed('jarvis_actions', [{ id: 'act2', account_id: 'a1' }]);
+    db.seed('contact_tags', [{ contact_id: 'c1', tags: { name: 'Opted out' } }]);
+    const done = await executeJarvisAction(
+      db.client(),
+      'a1',
+      {
+        id: 'act2',
+        action_type: 'send_whatsapp_followup',
+        target_contact_id: 'c1',
+        target_conversation_id: 'v1',
+        payload: { messageText: 'Still interested?' },
+      } as unknown as JarvisActionRecord,
+      'u1'
+    );
+    expect(done).toMatchObject({ status: 'failed', error_message: 'Skipped: contact has opted out' });
   });
 });

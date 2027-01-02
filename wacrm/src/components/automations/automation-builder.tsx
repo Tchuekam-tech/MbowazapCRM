@@ -172,6 +172,11 @@ function asInteractive(cfg: Record<string, unknown>): InteractiveMessagePayload 
   return cfg as unknown as InteractiveMessagePayload
 }
 
+/** Schedules and time windows mean the clock of whoever writes them. */
+function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+}
+
 function blankConfig(type: AutomationStepType): Record<string, unknown> {
   switch (type) {
     case "send_message":
@@ -378,10 +383,13 @@ function ContactFieldSelect({
   value,
   onChange,
   t,
+  withPhone = false,
 }: {
   value: string
   onChange: (v: string) => void
   t: ReturnType<typeof useTranslations>
+  /** The phone number can be read, never written. */
+  withPhone?: boolean
 }) {
   const { customFields } = useResources()
   const customValue = value.startsWith("custom:") ? value : ""
@@ -396,6 +404,7 @@ function ContactFieldSelect({
       <option value="name">{t("fields.name")}</option>
       <option value="email">{t("fields.email")}</option>
       <option value="company">{t("fields.company")}</option>
+      {withPhone && <option value="phone">{t("fields.phone")}</option>}
       {customFields.length > 0 && (
         <optgroup label={t("fields.customFields")}>
           {customFields.map((f) => (
@@ -883,12 +892,22 @@ function TriggerCard({
                   placeholder={t("schedulePlaceholder")}
                   value={(config.schedule as string) ?? ""}
                   onChange={(e) =>
-                    onConfigChange({ ...config, schedule: e.target.value })
+                    onConfigChange({
+                      ...config,
+                      schedule: e.target.value,
+                      timezone: browserTimeZone(),
+                    })
                   }
                   className="bg-muted text-foreground"
                 />
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  {t("scheduleHint")}
+                  {t("scheduleHint")}{" "}
+                  {t("timeZoneHint", {
+                    zone: (config.timezone as string) || (config.schedule ? "UTC" : browserTimeZone()),
+                  })}
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {t("scheduleNoContact")}
                 </p>
               </div>
             )}
@@ -1451,7 +1470,14 @@ function StepEditor({
           <FieldBlock label={t("config.subjectLabel")}>
             <select
               value={(cfg.subject as string) ?? "tag_presence"}
-              onChange={(e) => set({ subject: e.target.value })}
+              onChange={(e) =>
+                // What the operand means depends on the subject.
+                set({
+                  subject: e.target.value,
+                  operand: e.target.value === "contact_field" ? "name" : "",
+                  value: "",
+                })
+              }
               className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground"
             >
               <option value="tag_presence">{t("config.subjects.tag_presence")}</option>
@@ -1460,27 +1486,56 @@ function StepEditor({
               <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
             </select>
           </FieldBlock>
-          <FieldBlock label={t("config.operandLabel")}>
-            <Input
-              placeholder={
-                cfg.subject === "time_of_day"
-                  ? t("config.placeholderTime")
-                  : cfg.subject === "contact_field"
-                  ? t("config.placeholderContact")
-                  : cfg.subject === "tag_presence"
-                  ? t("config.placeholderTag")
-                  : ""
-              }
-              value={(cfg.operand as string) ?? ""}
-              onChange={(e) => set({ operand: e.target.value })}
-              className="bg-muted text-foreground"
-            />
-          </FieldBlock>
+          {cfg.subject !== "message_content" && (
+            <FieldBlock label={t("config.operandLabel")}>
+              {cfg.subject === "contact_field" ? (
+                <ContactFieldSelect
+                  value={(cfg.operand as string) ?? ""}
+                  onChange={(operand) => set({ operand })}
+                  t={t}
+                  withPhone
+                />
+              ) : cfg.subject === "time_of_day" ? (
+                <>
+                  <Input
+                    placeholder={t("config.placeholderTime")}
+                    value={(cfg.operand as string) ?? ""}
+                    onChange={(e) =>
+                      set({ operand: e.target.value, timezone: browserTimeZone() })
+                    }
+                    className="bg-muted text-foreground"
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {t("timeZoneHint", {
+                      zone: (cfg.timezone as string) || (cfg.operand ? "UTC" : browserTimeZone()),
+                    })}
+                  </p>
+                </>
+              ) : (
+                <TagSelect
+                  value={(cfg.operand as string) ?? ""}
+                  onChange={(operand) => set({ operand })}
+                  t={t}
+                />
+              )}
+            </FieldBlock>
+          )}
           {(cfg.subject === "contact_field" || cfg.subject === "message_content") && (
             <FieldBlock label={t("config.valueLabel")}>
               <Input
-                value={(cfg.value as string) ?? ""}
-                onChange={(e) => set({ value: e.target.value })}
+                value={
+                  (cfg.value as string) ||
+                  // Older message conditions kept their text in the operand.
+                  (cfg.subject === "message_content" ? (cfg.operand as string) : "") ||
+                  ""
+                }
+                onChange={(e) =>
+                  set(
+                    cfg.subject === "message_content"
+                      ? { value: e.target.value, operand: "" }
+                      : { value: e.target.value },
+                  )
+                }
                 className="bg-muted text-foreground"
               />
             </FieldBlock>

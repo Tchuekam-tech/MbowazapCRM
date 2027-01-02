@@ -605,6 +605,22 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
     });
   });
 
+  it("takes a typed menu answer as the option it picks", async () => {
+    h.state.activeRuns = [
+      { ...RUN, current_node_key: "choose", vars: { name: "Alice" } },
+    ];
+
+    const result = await dispatch({
+      kind: "text",
+      text: "1",
+      reply_id: "yes",
+      meta_message_id: "m-1",
+    });
+
+    expect(result).toMatchObject({ consumed: true, outcome: "completed" });
+    expect(h.sendButtons).not.toHaveBeenCalled();
+  });
+
   it("a send failure (e.g. an interpolated title over Meta's limit) is logged and fails the run", async () => {
     // "Yes, Bartholomew Montgomery" is 27 chars; meta-api's validator
     // rejects titles over INTERACTIVE_LIMITS.buttonTitleMaxLength (20)

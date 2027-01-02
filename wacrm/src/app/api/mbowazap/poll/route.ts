@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
-import {
-  createMbowazapClient,
-  MbowazapBridgeError,
-} from '@/lib/mbowazap/client';
+import { createMbowazapClient } from '@/lib/mbowazap/client';
 import {
   PAIRING_REF_PATTERN,
   SESSION_PATTERN,
@@ -15,41 +13,14 @@ export const dynamic = 'force-dynamic';
 
 const PAIRING_TTL_MS = 120_000;
 
-async function probeBotPairing(
-  ref: string,
-  expectedSession: string | null
-): Promise<PairingInfo | null> {
+async function probeBotPairing(ref: string): Promise<PairingInfo | null> {
   const envResult = readMbowazapEnv();
   if (!envResult.ok || !PAIRING_REF_PATTERN.test(ref)) return null;
-  const client = createMbowazapClient(envResult.env);
-
   try {
-    return await client.getPairing(ref);
-  } catch (err) {
-    // Older bots that do not implement GET /bridge/pairings/:ref answer 404.
-    // For code pairings we can still recover completion via GET /bridge/sessions/:session.
-    if (
-      expectedSession &&
-      err instanceof MbowazapBridgeError &&
-      err.code === 'not_found'
-    ) {
-      try {
-        const live = await client.getSession(expectedSession);
-        if (live.status === 'connected') {
-          return {
-            pairingRef: ref,
-            state: 'connected',
-            session: expectedSession,
-            me: live.me,
-          };
-        }
-        if (live.status === 'reconnecting') {
-          return { pairingRef: ref, state: 'linking', session: expectedSession };
-        }
-      } catch {
-        // Best-effort fallback only
-      }
-    }
+    // Only the pairing reference proves this account linked the number. That
+    // the number is live on the gateway does not: it may be someone else's.
+    return await createMbowazapClient(envResult.env).getPairing(ref);
+  } catch {
     return null;
   }
 }
@@ -112,7 +83,7 @@ export async function GET(req: NextRequest) {
 
       // Actively probe TchuekBot so pairing completion or failure is never missed
       // when webhook delivery is delayed, dropped, or blocked.
-      const botState = await probeBotPairing(ref, data.mbowazap_session ?? null);
+      const botState = await probeBotPairing(ref);
 
       if (
         botState?.state === 'connected' &&
@@ -122,7 +93,7 @@ export async function GET(req: NextRequest) {
       ) {
         const nowIso = new Date().toISOString();
         const displayName = botState.me?.name ?? data.mbowazap_display_name ?? null;
-        const { error: updateError } = await ctx.supabase
+        const { error: updateError } = await supabaseAdmin()
           .from('whatsapp_config')
           .update({
             mbowazap_state: 'connected',
@@ -139,7 +110,7 @@ export async function GET(req: NextRequest) {
 
         if (updateError) {
           if (updateError.code === '23505') {
-            await ctx.supabase
+            await supabaseAdmin()
               .from('whatsapp_config')
               .update({
                 mbowazap_state: 'disconnected',
@@ -172,7 +143,7 @@ export async function GET(req: NextRequest) {
       }
 
       if (botState?.state === 'failed') {
-        await ctx.supabase
+        await supabaseAdmin()
           .from('whatsapp_config')
           .update({
             mbowazap_state: 'disconnected',

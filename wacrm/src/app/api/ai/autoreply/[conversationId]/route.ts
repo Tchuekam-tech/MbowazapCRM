@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server'
+import { after as afterResponse, NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { takeoverConversation, resumeConversation } from '@/lib/ai/reply-control'
+import { dispatchConversationAssigned } from '@/lib/automations/engine'
 import { createMbowazapClient } from '@/lib/mbowazap/client'
 import { readMbowazapEnv } from '@/lib/mbowazap/env'
 import { CONTACT_PATTERN } from '@/lib/mbowazap/protocol'
@@ -22,7 +23,8 @@ type BotSync = 'synced' | 'failed' | 'not_applicable'
  *   - paused: true  → pause the bot here (a human is taking over). When
  *                     `assign_to_me` is set, also assign the thread to the
  *                     caller (the usual "Take over" flow). Assignment
- *                     fires the `on_conversation_assigned` trigger.
+ *                     notifies them (DB trigger) and runs the
+ *                     `conversation_assigned` automations.
  *   - paused: false → hand the thread back to the bot: clear the pause,
  *                     reset the per-conversation reply count so it gets
  *                     fresh slots, and clear the handoff note. If the
@@ -64,7 +66,7 @@ export async function POST(request: Request, { params }: Params) {
     // Confirm the conversation is in the caller's account before writing.
     const { data: conv, error: convErr } = await supabase
       .from('conversations')
-      .select('id')
+      .select('id, contact_id, assigned_agent_id')
       .eq('id', conversationId)
       .eq('account_id', accountId)
       .maybeSingle()
@@ -98,6 +100,15 @@ export async function POST(request: Request, { params }: Params) {
           .eq('id', conversationId)
         if (assignErr) {
           console.warn('[ai/autoreply] assign-to-me failed:', assignErr.message)
+        } else if (conv.assigned_agent_id !== userId) {
+          afterResponse(() =>
+            dispatchConversationAssigned({
+              accountId,
+              contactId: conv.contact_id,
+              conversationId,
+              agentId: userId,
+            }),
+          )
         }
       }
     } else {

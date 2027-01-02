@@ -112,6 +112,7 @@ export interface InFlightAiHandle {
   abortController: AbortController;
   capturedVersion: number;
   stopTyping?: () => Promise<void>;
+  /** When the message being answered came in; a monotonic clock. */
   startedAt: number;
 }
 
@@ -128,6 +129,21 @@ export function registerInFlightAi(handle: InFlightAiHandle): void {
     activeAiRuns.set(handle.conversationId, runs);
   }
   runs.add(handle);
+}
+
+/**
+ * Register `handle` as the conversation's only run, cancelling those for
+ * earlier messages. False, and nothing registered, when a later message is
+ * already being answered.
+ */
+export async function replaceInFlightAi(handle: InFlightAiHandle): Promise<boolean> {
+  const runs = [...(activeAiRuns.get(handle.conversationId) ?? [])];
+  if (runs.some((run) => run.startedAt > handle.startedAt)) return false;
+  // Swap before awaiting anything, so a run arriving meanwhile sees this one.
+  const cancelled = abortInFlightAi(handle.conversationId, 'newer_message');
+  registerInFlightAi(handle);
+  await cancelled;
+  return true;
 }
 
 /** Without `handle`, forgets every run for the conversation. */

@@ -2,6 +2,42 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 
+const FACEBOOK_HOST = /(^|\.)(facebook\.com|fb\.watch|fb\.me)$/i;
+
+/** The host decides, not the text: `http://127.0.0.1/?facebook.com` is not Facebook. */
+function isFacebookUrl(raw) {
+    try {
+        const { protocol, hostname, port, username } = new URL(raw);
+        return /^https?:$/.test(protocol) && !port && !username && FACEBOOK_HOST.test(hostname);
+    } catch {
+        return false;
+    }
+}
+
+/** Follows share and short links, but only from Facebook to Facebook. */
+async function resolveFacebookUrl(url, request = axios.get) {
+    let current = url;
+    for (let hop = 0; hop < 6; hop += 1) {
+        try {
+            const res = await request(current, {
+                timeout: 10000,
+                maxRedirects: 0,
+                responseType: 'stream',
+                validateStatus: () => true,
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+            });
+            res.data?.destroy?.();
+            const location = res.status >= 300 && res.status < 400 ? res.headers?.location : null;
+            const next = location ? new URL(location, current).href : null;
+            if (!next || !isFacebookUrl(next)) return current;
+            current = next;
+        } catch {
+            return current; // the download service gets the link as it is
+        }
+    }
+    return current;
+}
+
 async function facebookCommand(sock, chatId, message) {
     try {
         const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
@@ -14,7 +50,7 @@ async function facebookCommand(sock, chatId, message) {
         }
 
         // Validate Facebook URL (including fb.watch shortlinks)
-        if (!/(?:facebook\.com|fb\.watch|fb\.me)/i.test(url)) {
+        if (!isFacebookUrl(url)) {
             return await sock.sendMessage(chatId, { 
                 text: "That is not a Facebook link."
             }, { quoted: message });
@@ -26,16 +62,7 @@ async function facebookCommand(sock, chatId, message) {
         });
 
         // Resolve share/short URLs to their final destination first
-        let resolvedUrl = url;
-        try {
-            const res = await axios.get(url, { timeout: 20000, maxRedirects: 10, headers: { 'User-Agent': 'Mozilla/5.0' } });
-            const possible = res?.request?.res?.responseUrl;
-            if (possible && typeof possible === 'string') {
-                resolvedUrl = possible;
-            }
-        } catch {
-            // ignore resolution errors; use original url
-        }
+        const resolvedUrl = await resolveFacebookUrl(url);
 
         // Use Hanggts API
         async function fetchFromApi(u) {
@@ -244,4 +271,6 @@ async function facebookCommand(sock, chatId, message) {
     }
 }
 
-module.exports = facebookCommand; 
+module.exports = facebookCommand;
+module.exports.isFacebookUrl = isFacebookUrl;
+module.exports.resolveFacebookUrl = resolveFacebookUrl;

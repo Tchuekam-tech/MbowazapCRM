@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import { canUseDavila } from '@/lib/mbowazap/davila';
 import { createMbowazapClient } from '@/lib/mbowazap/client';
@@ -42,7 +43,8 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const { error: updateError } = await ctx.supabase
+    // Members can't write this table themselves (migration 063).
+    const { error: updateError } = await supabaseAdmin()
       .from('whatsapp_config')
       .update({
         mbowazap_brain: brain,

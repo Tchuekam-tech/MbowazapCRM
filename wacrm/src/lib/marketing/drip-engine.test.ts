@@ -131,6 +131,29 @@ describe('isRetryableSendFailure', () => {
 });
 
 describe('processDueDripEnrollments', () => {
+  it('leases each row from its own turn, not from the start of a slow batch', async () => {
+    const batch = rows();
+    batch.drip_enrollments.push({ ...batch.drip_enrollments[0], id: 'e2' });
+    const { db, writes } = fakeDb(batch);
+    vi.useFakeTimers({ now: NOW });
+    h.sendText.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      return { messageId: 'wamid.1' };
+    });
+    try {
+      await processDueDripEnrollments(db, 10, NOW);
+    } finally {
+      vi.useRealTimers();
+    }
+    const leases = writes.filter(
+      (w) => w.table === 'drip_enrollments' && Object.keys(w.values).join() === 'next_send_at'
+    );
+    expect(leases.map((w) => w.values.next_send_at)).toEqual([
+      '2026-05-04T12:05:00.000Z',
+      '2026-05-04T12:09:00.000Z',
+    ]);
+  });
+
   it('sends a due step and completes the sequence', async () => {
     const { db, writes } = fakeDb(rows());
     const result = await processDueDripEnrollments(db, 15, NOW);

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { byLatestActivity } from "@/lib/inbox/realtime";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { phoneSearchDigits } from "@/lib/supabase/search";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
@@ -95,27 +98,24 @@ export function ConversationList({
     let cancelled = false;
 
     (async () => {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false });
-
-      if (cancelled) return;
-
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields explicitly
-        console.error("Failed to fetch conversations:", {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-        });
-        setLoading(false);
-        return;
+      // Filters and search run over the loaded rows, so load them all.
+      try {
+        const rows = await fetchAllRows((from, to) =>
+          supabase
+            .from("conversations")
+            .select(CONVERSATION_SELECT)
+            .order("last_message_at", { ascending: false })
+            .order("id")
+            .range(from, to)
+        );
+        if (cancelled) return;
+        // A message arriving between two pages moves a row onto both.
+        const unique = new Map(rows.map((row) => [row.id, row]));
+        onConversationsLoadedRef.current(normalizeConversations([...unique.values()]));
+      } catch (error) {
+        console.error("Failed to fetch conversations:", error);
       }
-
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
-      setLoading(false);
+      if (!cancelled) setLoading(false);
     })();
 
     return () => {
@@ -178,16 +178,23 @@ export function ConversationList({
     }
 
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
+      const digits = phoneSearchDigits(q);
       result = result.filter((c) => {
         const name = c.contact?.name?.toLowerCase() ?? "";
         const phone = c.contact?.phone?.toLowerCase() ?? "";
         const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        return name.includes(q) || phone.includes(q) || lastMsg.includes(q);
+        return (
+          name.includes(q) ||
+          phone.includes(q) ||
+          (digits !== null && phone.replace(/\D/g, "").includes(digits)) ||
+          lastMsg.includes(q)
+        );
       });
     }
 
-    return result;
+    // Realtime updates rows where they stand; the list shows the latest first.
+    return [...result].sort(byLatestActivity);
   }, [conversations, filter, search, selectedTagIds, selectedCompany]);
 
   const toggleTag = useCallback((id: string) => {

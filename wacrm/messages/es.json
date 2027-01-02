@@ -195,6 +195,7 @@
       "unassign": "Quitar asignación",
       "noTeammates": "No hay compañeros disponibles",
       "me": " (yo)",
+      "loadEarlier": "Cargar mensajes anteriores",
       "noMessagesYet": "Aún no hay mensajes",
       "sendTemplateHint": "Envía una plantilla para iniciar la conversación",
       "selectConversation": "Selecciona una conversación",
@@ -571,6 +572,7 @@
       "creating": "Creando...",
       "createPipelineBtn": "Crear pipeline",
       "toastFailedLoadPipelines": "Error al cargar los pipelines",
+      "toastFailedLoad": "No se pudieron cargar tus pipelines. Actualiza la página para reintentar.",
       "toastFailedMoveDeal": "Error al mover el negocio",
       "toastFailedCreatePipeline": "Error al crear el pipeline",
       "toastPipelineCreated": "Pipeline creado",
@@ -761,7 +763,11 @@
       "toastNotLinked": "Tu perfil no está vinculado a una cuenta.",
       "toastFailedDraft": "Error al guardar el borrador: {error}",
       "toastDraftSaved": "Borrador guardado",
-      "toastScheduled": "Difusión programada correctamente"
+      "toastScheduled": "Difusión programada correctamente",
+      "cloudOnlyTitle": "Las difusiones necesitan la API oficial de WhatsApp Cloud",
+      "cloudOnlyBody": "Tu número está conectado mediante MboWazap, que solo puede escribir a quienes te escribieron primero. Usa una campaña en Marketing Studio para llegar a ellos, o conecta la API de Cloud para enviar esta difusión. Aún puedes guardar un borrador.",
+      "cloudOnlyCampaigns": "Abrir campañas",
+      "cloudOnlySettings": "Ajustes de conexión"
     },
     "wizard": {
       "next": "Siguiente",
@@ -1026,7 +1032,8 @@
         "email": "Correo",
         "company": "Empresa",
         "customFields": "Campos personalizados",
-        "unknown": "{id} (campo desconocido)"
+        "unknown": "{id} (campo desconocido)",
+        "phone": "Teléfono"
       },
       "agents": {
         "select": "Selecciona un agente…",
@@ -1106,7 +1113,9 @@
         "matchWordHint": "Coincide con la palabra clave solo como palabra independiente, así \"k\" ya no se activa con \"thanks\". Ideal para palabras clave cortas en idiomas con espacios; usa Contiene para idiomas que se escriben sin espacios.",
         "matchExact": "Exacta",
         "closeConversationHint": "Cambia el estado de la conversación a \"cerrada\". No requiere configuración."
-      }
+      },
+      "timeZoneHint": "Las horas son las de la zona horaria {zone}.",
+      "scheduleNoContact": "Una programación no tiene un cliente asociado: úsala con pasos de webhook, negocio, espera y hora del día."
     }
   },
   "Flows": {
@@ -1461,6 +1470,7 @@
       "placeholder": "p. ej. Newsletter",
       "useColor": "Usar {color}",
       "addTag": "Agregar etiqueta",
+      "deleteOptOutWarning": "Esta etiqueta marca a los clientes que pidieron no recibir mensajes. Sin ella, las campañas volverán a llegarles.",
       "deleteTag": "Eliminar etiqueta",
       "deleteConfirm": "¿Eliminar la etiqueta \"{name}\"? Se quitará de todos los contactos y no se puede deshacer.",
       "cancel": "Cancelar",
@@ -1473,7 +1483,11 @@
         "cyan": "Cian",
         "blue": "Azul",
         "violet": "Violeta",
-        "pink": "Rosa"
+        "pink": "Rosa",
+        "teal": "Verde azulado",
+        "sky": "Azul cielo",
+        "slate": "Gris pizarra",
+        "rose": "Rosa intenso"
       }
     },
     "templates": {

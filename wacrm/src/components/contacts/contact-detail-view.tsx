@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { customValueChanges } from '@/lib/contacts/custom-values';
 import { addContactTag, deleteContactTag } from '@/lib/contacts/tag-api';
 import { useAuth } from '@/hooks/use-auth';
 import { formatCurrency } from '@/lib/currency';
@@ -89,12 +90,21 @@ export function ContactDetailView({
   // Custom fields tab
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  // As stored, or null until they have loaded.
+  const [savedCustomValues, setSavedCustomValues] = useState<Record<string, string> | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
   const [loadingCustom, setLoadingCustom] = useState(false);
 
   // Deals tab
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loadingDeals, setLoadingDeals] = useState(false);
+
+  // The contact on screen. A slower answer for the one opened before it
+  // must not land in the form, where saving would write it to this one.
+  const currentIdRef = useRef(contactId);
+  useEffect(() => {
+    currentIdRef.current = contactId;
+  }, [contactId]);
 
   const fetchContact = useCallback(async () => {
     if (!contactId) return;
@@ -105,6 +115,7 @@ export function ContactDetailView({
       .select('*')
       .eq('id', contactId)
       .single();
+    if (currentIdRef.current !== contactId) return;
 
     if (data) {
       setContact(data);
@@ -123,6 +134,7 @@ export function ContactDetailView({
       supabase.from('tags').select('*').order('name'),
       supabase.from('contact_tags').select('tag_id').eq('contact_id', contactId),
     ]);
+    if (currentIdRef.current !== contactId) return;
 
     if (tagsRes.data) setAllTags(tagsRes.data);
     if (contactTagsRes.data) {
@@ -139,6 +151,7 @@ export function ContactDetailView({
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false });
+    if (currentIdRef.current !== contactId) return;
 
     if (data) setNotes(data);
     setLoadingNotes(false);
@@ -147,6 +160,8 @@ export function ContactDetailView({
   const fetchCustomFields = useCallback(async () => {
     if (!contactId) return;
     setLoadingCustom(true);
+    setSavedCustomValues(null);
+    setCustomValues({});
 
     const [fieldsRes, valuesRes] = await Promise.all([
       supabase.from('custom_fields').select('*').order('field_name'),
@@ -155,6 +170,7 @@ export function ContactDetailView({
         .select('*')
         .eq('contact_id', contactId),
     ]);
+    if (currentIdRef.current !== contactId) return;
 
     if (fieldsRes.data) setCustomFields(fieldsRes.data);
     if (valuesRes.data) {
@@ -163,6 +179,7 @@ export function ContactDetailView({
         map[v.custom_field_id] = v.value ?? '';
       });
       setCustomValues(map);
+      setSavedCustomValues(map);
     }
     setLoadingCustom(false);
   }, [contactId, supabase]);
@@ -175,6 +192,7 @@ export function ContactDetailView({
       .select('*, stage:pipeline_stages(*)')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false });
+    if (currentIdRef.current !== contactId) return;
     setDeals((data ?? []) as Deal[]);
     setLoadingDeals(false);
   }, [contactId, supabase]);
@@ -197,7 +215,9 @@ export function ContactDetailView({
   }
 
   async function saveDetails() {
-    if (!contactId || !editPhone.trim()) {
+    if (!contactId) return;
+    // Someone who wrote from a private WhatsApp number has none to enter.
+    if (!editPhone.trim() && contact?.phone) {
       toast.error(t('toastPhoneRequired'));
       return;
     }
@@ -305,26 +325,28 @@ export function ContactDetailView({
     setSavingCustom(true);
 
     try {
-      // Delete existing values and re-insert
-      await supabase
-        .from('contact_custom_values')
-        .delete()
-        .eq('contact_id', contactId);
+      if (!savedCustomValues) throw new Error('not loaded');
+      const { upserts, removedFieldIds } = customValueChanges(
+        contactId,
+        savedCustomValues,
+        customValues
+      );
 
-      const rows = Object.entries(customValues)
-        .filter(([, val]) => val.trim())
-        .map(([fieldId, val]) => ({
-          contact_id: contactId,
-          custom_field_id: fieldId,
-          value: val.trim(),
-        }));
-
-      if (rows.length > 0) {
+      if (upserts.length > 0) {
         const { error } = await supabase
           .from('contact_custom_values')
-          .insert(rows);
+          .upsert(upserts, { onConflict: 'contact_id,custom_field_id' });
         if (error) throw error;
       }
+      if (removedFieldIds.length > 0) {
+        const { error } = await supabase
+          .from('contact_custom_values')
+          .delete()
+          .eq('contact_id', contactId)
+          .in('custom_field_id', removedFieldIds);
+        if (error) throw error;
+      }
+      setSavedCustomValues(customValues);
 
       toast.success(t('toastCustomFieldsSaved'));
     } catch {

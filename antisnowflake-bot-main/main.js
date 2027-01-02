@@ -354,6 +354,13 @@ async function handleMessages(sock, messageUpdate, printLog) {
             chatId = rawChatId;
         }
 
+        // The chat bot belongs to the operator, not to every number a CRM customer pairs.
+        if (!bridgeState.isChatBotEnabledForSocket(sock)) return;
+
+        // Everything below is per business: two paired numbers can see the same
+        // message id (they wrote to each other) and the same customer.
+        const sessionScope = bridgeState.contactKeyFromJid(sock?.user?.id || sock?.authState?.creds?.me?.id);
+
         // 1. Loop Prevention FIRST (before dedup & daily cap so bot's own messages never exhaust quotas)
         if (message.key.fromMe) {
             if (botSentIdsSet.has(msgId) || bridgeState.wasSentByCrm(msgId)) {
@@ -364,8 +371,9 @@ async function handleMessages(sock, messageUpdate, printLog) {
         if (!message.message) return;
 
         // 2. Message ID Deduplication
-        if (processedIds.has(msgId)) return;
-        processedIds.add(msgId);
+        const processedKey = `${sessionScope}:${msgId}`;
+        if (processedIds.has(processedKey)) return;
+        processedIds.add(processedKey);
         if (processedIds.size > 1000) {
             const firstId = processedIds.values().next().value;
             processedIds.delete(firstId);
@@ -409,7 +417,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
         if (!isPrivileged && !isCommand) {
             if (rawText) {
                 global._contentFingerprints = global._contentFingerprints || new Map();
-                const fpKey = `${senderId}:${rawText.toLowerCase()}`;
+                const fpKey = `${sessionScope}:${senderId}:${rawText.toLowerCase()}`;
                 const fpLast = global._contentFingerprints.get(fpKey);
                 if (fpLast && (Date.now() - fpLast) < 60_000) {
                     return;
@@ -430,7 +438,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
                     global._dailyCountsDry.delete(k);
                 }
             }
-            const dailyKey = `${senderId}${todaySuffix}`;
+            const dailyKey = `${sessionScope}:${senderId}${todaySuffix}`;
             const dailyCount = (global._dailyCounts.get(dailyKey) || 0) + 1;
             global._dailyCounts.set(dailyKey, dailyCount);
             if (dailyCount > 30) {
@@ -1449,6 +1457,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
 
 async function handleGroupParticipantUpdate(sock, update) {
     try {
+        if (!bridgeState.isChatBotEnabledForSocket(sock)) return;
         const { id, participants, action, author } = update || {};
         if (!id || !id.endsWith('@g.us')) return;
 
@@ -1485,6 +1494,7 @@ module.exports = {
     handleMessages,
     handleGroupParticipantUpdate,
     handleStatus: async (sock, status) => {
+        if (!bridgeState.isChatBotEnabledForSocket(sock)) return;
         await handleStatusUpdate(sock, status);
     },
     trackBotSentId,

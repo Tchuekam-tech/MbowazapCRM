@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import {
   createMbowazapClient,
@@ -51,7 +52,8 @@ export async function POST(req: NextRequest) {
           console.warn('[cancel] Bridge cancelPairing failed; clearing local pairing state anyway:', bridgeErr);
         }
       }
-      const { error: updateError } = await ctx.supabase
+      // Members can't write this table themselves (migration 063).
+      const { error: updateError } = await supabaseAdmin()
         .from('whatsapp_config')
         .update({
           mbowazap_state: 'disconnected',

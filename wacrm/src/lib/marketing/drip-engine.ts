@@ -18,6 +18,7 @@ import { MetaApiError } from '@/lib/whatsapp/meta-api';
 import { isTransientMetaCode } from '@/lib/whatsapp/meta-error-explain';
 import { SendMessageError } from '@/lib/whatsapp/transport/types';
 import { findOrCreateConversation } from '@/lib/whatsapp/inbound/conversations';
+import { isOptOutTagName } from '@/lib/contacts/opt-out';
 import { renderPersonalizedCopy } from './copywriter';
 import { extractGrowthRefCode } from './qr-svg';
 import { recomputeAccountLeadScores } from './lead-scoring';
@@ -106,6 +107,7 @@ export interface DripProcessResult {
   failed: number;
 }
 
+const LEASE_MS = 5 * 60_000;
 const RETRY_DELAY_MS = 15 * 60_000;
 const RETRY_WINDOW_MS = 24 * 60 * 60_000;
 // Kept in `last_error` so the 24-hour window needs no new column.
@@ -167,6 +169,7 @@ export async function processDueDripEnrollments(
   }
   if (!due || due.length === 0) return result;
 
+  const startedAt = Date.now();
   const readiness = new Map<string, Awaited<ReturnType<typeof checkWhatsAppSendReadiness>>>();
 
   for (const enrollment of due as unknown as Array<{
@@ -180,8 +183,11 @@ export async function processDueDripEnrollments(
     last_error: string | null;
   }>) {
     // Atomically lease this enrollment for 5 minutes so overlapping cron ticks
-    // cannot send duplicate drip steps to the same contact.
-    const leaseUntil = new Date(now.getTime() + 5 * 60_000).toISOString();
+    // cannot send duplicate drip steps to the same contact. Counted from
+    // this row's turn, not the start of the run: a slow batch would claim
+    // its last rows with a lease that has already run out.
+    const elapsed = Date.now() - startedAt;
+    const leaseUntil = new Date(now.getTime() + elapsed + LEASE_MS).toISOString();
     const { data: claimed } = await db
       .from('drip_enrollments')
       .update({ next_send_at: leaseUntil })
@@ -247,8 +253,7 @@ export async function processDueDripEnrollments(
     const shouldExit = tagRows.some((tr) => {
       if (seq.stop_on_tag_id && tr.tag_id === seq.stop_on_tag_id) return true;
       const tObj = Array.isArray(tr.tags) ? tr.tags[0] : tr.tags;
-      const name = (tObj?.name || '').toLowerCase();
-      return name.includes('opt-out') || name.includes('opted out') || name === 'stop';
+      return isOptOutTagName(tObj?.name);
     });
 
     if (shouldExit) {

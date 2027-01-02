@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { containsAny, phoneSearchDigits } from '@/lib/supabase/search';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactTag } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -161,11 +162,17 @@ export default function ContactsPage() {
         .from('contacts')
         .select('*', { count: 'exact' })
         .order('created_at', { ascending: false })
+        // An import gives a whole batch the same created_at; without a
+        // tie-break, pages repeat some contacts and never show others.
+        .order('id')
         .range(from, to);
 
       if (term) {
-        const like = `%${term}%`;
-        query = query.or(`name.ilike.${like},phone.ilike.${like},email.ilike.${like}`);
+        const digits = phoneSearchDigits(term);
+        query = query.or(
+          containsAny(['name', 'phone', 'email'], term) +
+            (digits ? `,${containsAny(['phone_normalized'], digits)}` : '')
+        );
       }
 
       const { data, count: exactCount, error } = await query;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours } from "date-fns";
 import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -153,6 +154,9 @@ const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string 
  */
 const DOODLE_BG_CLASSES =
   "bg-background bg-[url('/inbox-doodle.svg')] bg-repeat";
+
+/** Messages loaded per step; below PostgREST's default cap of 1000. */
+const THREAD_PAGE_SIZE = 500;
 
 export function MessageThread({
   conversation,
@@ -285,6 +289,11 @@ export function MessageThread({
   });
 
   const conversationId = conversation?.id;
+  const [threadDepth, setThreadDepth] = useState({ conversationId: "", pages: 1 });
+  const threadPages =
+    threadDepth.conversationId === conversationId ? threadDepth.pages : 1;
+  const [hasEarlier, setHasEarlier] = useState(false);
+  const distanceFromEndRef = useRef<number | null>(null);
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
   const mediaMessageId =
@@ -313,21 +322,34 @@ export function MessageThread({
     (async () => {
       setLoading(true);
 
-      const { data, error } = await supabase
-        .from("messages")
-        .select("*")
-        .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+      // Newest first, so a long thread opens on its latest messages.
+      const newestFirst: Message[] = [];
+      let more = true;
+      for (let page = 0; page < threadPages && more; page++) {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(newestFirst.length, newestFirst.length + THREAD_PAGE_SIZE - 1);
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      if (error) {
-        console.error("Failed to fetch messages:", error);
-      } else {
-        onMessagesLoadedRef.current(data ?? []);
+        if (error) {
+          console.error("Failed to fetch messages:", error);
+          setLoading(false);
+          return;
+        }
+        newestFirst.push(...(data ?? []));
+        more = (data ?? []).length === THREAD_PAGE_SIZE;
       }
 
-      if (!cancelled) setLoading(false);
+      // A message arriving between two pages moves a row onto both.
+      const unique = new Map(newestFirst.map((m) => [m.id, m]));
+      onMessagesLoadedRef.current([...unique.values()].reverse());
+      setHasEarlier(more);
+      setLoading(false);
     })();
 
     return () => {
@@ -337,7 +359,22 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, threadPages]);
+
+  const loadEarlier = useCallback(() => {
+    if (!conversationId) return;
+    const el = scrollRef.current;
+    distanceFromEndRef.current = el ? el.scrollHeight - el.scrollTop : null;
+    setThreadDepth({ conversationId, pages: threadPages + 1 });
+  }, [conversationId, threadPages]);
+
+  // Earlier messages go in above: keep what the user was reading in place.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || loading || distanceFromEndRef.current === null) return;
+    el.scrollTop = el.scrollHeight - distanceFromEndRef.current;
+    distanceFromEndRef.current = null;
+  }, [messages, loading]);
 
   // Reactions fetch — pulls the current state from the DB. Kept separate
   // from the channel subscription below so a `resyncToken` bump just
@@ -469,13 +506,15 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on a new message — not when a status tick or a
+  // refetch changes the list under someone reading further up.
+  const lastMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
     if (scrollRef.current) {
       const el = scrollRef.current;
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages]);
+  }, [conversationId, lastMessageId]);
 
   const handleSend = useCallback(
     async (text: string, replyToId?: string) => {
@@ -863,13 +902,14 @@ export function MessageThread({
     async (agentId: string | null) => {
       if (!conversation) return;
 
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("conversations")
-        .update({ assigned_agent_id: agentId })
-        .eq("id", conversation.id);
-
-      if (error) {
+      try {
+        const res = await fetch(`/api/conversations/${conversation.id}/assignee`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent_id: agentId }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch (error) {
         console.error("Failed to update assignment:", error);
         toast.error(t("assignmentUpdateFailed"));
         return;
@@ -1104,7 +1144,7 @@ export function MessageThread({
 
       {/* Messages Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
-        {loading ? (
+        {loading && messages.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
@@ -1117,6 +1157,13 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasEarlier && (
+              <div className="flex justify-center">
+                <Button variant="outline" size="sm" onClick={loadEarlier} disabled={loading}>
+                  {t("loadEarlier")}
+                </Button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}

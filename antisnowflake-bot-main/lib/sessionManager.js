@@ -91,6 +91,55 @@ function isLinkedOnDisk(phoneNumber, sessionsRoot = SESSIONS_ROOT) {
     }
 }
 
+/** Parsed creds.json content Baileys can start from (rejects empty/truncated files). */
+function isUsableCredsFile(file) {
+    try {
+        const creds = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return Boolean(creds && typeof creds === 'object' && (creds.registered || creds.account || creds.noiseKey));
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Heals a session folder whose creds.json was lost or truncated by a crash.
+ * Never deletes anything: 'ok' | 'restored' (from creds.json.bak) |
+ * 'corrupt' (no usable copy) | 'missing' (nothing saved yet).
+ */
+function restoreSessionCreds(sessionDir) {
+    const main = path.join(sessionDir, 'creds.json');
+    const backup = path.join(sessionDir, 'creds.json.bak');
+    if (isUsableCredsFile(main)) return 'ok';
+    if (isUsableCredsFile(backup)) {
+        fs.copyFileSync(backup, main);
+        return 'restored';
+    }
+    return fs.existsSync(main) ? 'corrupt' : 'missing';
+}
+
+/**
+ * Keeps creds.json.bak as the last known-good copy. creds.update fires in
+ * bursts, so creds.json may be half-written by another save when this runs:
+ * copying it blindly would destroy the only good backup.
+ */
+function backupSessionCreds(sessionDir) {
+    const main = path.join(sessionDir, 'creds.json');
+    const backup = path.join(sessionDir, 'creds.json.bak');
+    const tmp = `${backup}.${process.pid}.tmp`;
+    try {
+        fs.copyFileSync(main, tmp);
+        if (!isUsableCredsFile(tmp)) {
+            fs.rmSync(tmp, { force: true });
+            return false;
+        }
+        fs.renameSync(tmp, backup);
+        return true;
+    } catch (_) {
+        try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+        return false;
+    }
+}
+
 const clientSocketCache = new Map();
 const CLIENT_CACHE_TTL_MS = 15_000;
 
@@ -157,12 +206,13 @@ function findSocketForClient(clientNumber) {
         }
     }
 
-    // Default to the first active socket if none found (as a safety fallback)
-    if (activeSockets.size > 0) {
-        return activeSockets.values().next().value;
-    }
-
-    return null;
+    // No conversation on record. The form is the operator's, so only their own
+    // number may pick the client up: an arbitrary paired session belongs to some
+    // other business, which would receive (and message) a stranger's lead.
+    const ownerSock = activeSockets.get(String(process.env.OWNER_NUMBER || '').replace(/[^0-9]/g, ''));
+    if (ownerSock) return ownerSock;
+    const crmMode = Boolean(String(process.env.MBOWAZAP_SECRET || process.env.MBOWAZAP_SHARED_SECRET || '').trim());
+    return !crmMode && activeSockets.size === 1 ? activeSockets.values().next().value : null;
 }
 
 module.exports = {
@@ -175,6 +225,8 @@ module.exports = {
     isLinkedCreds,
     isLinked,
     isLinkedOnDisk,
+    restoreSessionCreds,
+    backupSessionCreds,
     isSocketOpen,
     isSocketClosed
 };

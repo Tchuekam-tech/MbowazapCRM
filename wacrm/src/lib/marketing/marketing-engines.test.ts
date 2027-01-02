@@ -7,7 +7,8 @@ import {
   renderQrSvg,
   slugifyLinkName,
 } from './qr-svg';
-import { computeLeadScore, matchesSegmentRules } from './lead-scoring';
+import { FakeDb } from '@/lib/mbowazap/testing/fake-supabase';
+import { computeLeadScore, evaluateAccountSegment, matchesSegmentRules } from './lead-scoring';
 import {
   evaluateAbWinner,
   lintWhatsAppCopy,
@@ -111,6 +112,41 @@ describe('Feature 2: Behavioral Lead Scoring & Smart Segments', () => {
     expect(
       matchesSegmentRules({ ...hotLead, tagNames: ['Opted Out'] }, { tiers: ['hot'] }, nowMs)
     ).toBe(false);
+  });
+});
+
+describe('evaluateAccountSegment', () => {
+  const account = (contacts: number) => {
+    const db = new FakeDb();
+    db.seed('contacts', Array.from({ length: contacts }, (_, i) => ({ id: `k${i}`, account_id: 'a1' })));
+    db.seed('tags', [{ id: 'out', account_id: 'a1', name: 'Opted out' }]);
+    return db;
+  };
+
+  it('leaves out every opted-out contact, past the first thousand rows', async () => {
+    const db = account(2500);
+    db.seed('contact_tags', Array.from({ length: 2400 }, (_, i) => ({ contact_id: `k${i}`, tag_id: 'out' })));
+    const res = await evaluateAccountSegment(db.client(), 'a1', {});
+    expect(res).toEqual({ contactIds: Array.from({ length: 100 }, (_, i) => `k${2400 + i}`).sort(), totalContacts: 2500 });
+  });
+
+  it.each(['tags', 'contact_tags', 'contacts', 'conversations'])(
+    'stops rather than guess when %s cannot be read',
+    async (table) => {
+      const db = account(1);
+      db.failNext = { table, error: { message: 'down' } };
+      await expect(evaluateAccountSegment(db.client(), 'a1', {})).rejects.toThrow('down');
+    }
+  );
+
+  it('knows when an unscored contact last wrote', async () => {
+    const db = account(2);
+    db.seed('conversations', [
+      { account_id: 'a1', contact_id: 'k0', last_message_at: new Date().toISOString() },
+      { account_id: 'a1', contact_id: 'k1', last_message_at: '2020-01-01T00:00:00Z' },
+    ]);
+    expect((await evaluateAccountSegment(db.client(), 'a1', { inactiveDays: 30 })).contactIds).toEqual(['k1']);
+    expect((await evaluateAccountSegment(db.client(), 'a1', { activeWithinDays: 30 })).contactIds).toEqual(['k0']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import {
   createMbowazapClient,
@@ -161,7 +162,12 @@ export async function POST(req: NextRequest) {
     }
 
     let previousWasDisconnectedOnBot = false;
-    if (existingConfig?.mbowazap_session) {
+    // A leftover 'pairing' row only names a number somebody typed, so it says
+    // nothing about who owns that session on the gateway.
+    if (
+      existingConfig?.mbowazap_session &&
+      existingConfig.mbowazap_state !== 'pairing'
+    ) {
       const stillLinked = await isStillLinkedOnBot(client, existingConfig.mbowazap_session);
       if (existingConfig.mbowazap_state === 'connected' && stillLinked) {
         return NextResponse.json(
@@ -185,8 +191,9 @@ export async function POST(req: NextRequest) {
     let reservation: Awaited<ReturnType<typeof reservePairing>> | undefined;
     let pairResult: PairResult;
     try {
+      // Members can't write this table themselves (migration 063).
       reservation = await reservePairing(
-        ctx.supabase,
+        supabaseAdmin(),
         ctx.accountId,
         ctx.userId,
         existingConfig as PairingConfig | null,

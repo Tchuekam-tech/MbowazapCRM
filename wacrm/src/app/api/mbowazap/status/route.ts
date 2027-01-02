@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import { canUseDavila, effectiveBrain } from '@/lib/mbowazap/davila';
 import { createMbowazapClient } from '@/lib/mbowazap/client';
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
           ) {
             // Keep the stored row (read by the inbox banner) in step, once the
             // bot has switched: until then the cron tick still has to retry.
-            await ctx.supabase
+            await supabaseAdmin()
               .from('whatsapp_config')
               .update({ mbowazap_brain: brain })
               .eq('account_id', ctx.accountId);
@@ -122,7 +123,7 @@ export async function GET(req: NextRequest) {
         normalizedStatus = 'expired';
         failureReason = 'Pairing session expired. Please request a new pairing code or QR.';
 
-        const { error: cleanupError } = await ctx.supabase
+        const { error: cleanupError } = await supabaseAdmin()
           .from('whatsapp_config')
           .update({
             mbowazap_state: 'disconnected',

@@ -77,7 +77,7 @@ vi.mock('./admin-client', () => ({
 }))
 
 import { dispatchInboundToAiReply } from './auto-reply'
-import { AutomationBlockedError } from './reply-control'
+import { abortInFlightAi, AutomationBlockedError } from './reply-control'
 
 const ARGS = {
   accountId: 'acct-1',
@@ -113,6 +113,8 @@ beforeEach(() => {
   h.state.updatePayload = null
   h.state.rpcCalls = []
   h.notifyQuotaExceeded.mockReset()
+  h.engineSendText.mockReset()
+  h.generateReply.mockReset()
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -386,5 +388,56 @@ describe('dispatchInboundToAiReply — allowance used up', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.notifyQuotaExceeded).not.toHaveBeenCalled()
     expect(h.state.updatePayload).toBeNull()
+  })
+})
+
+describe('dispatchInboundToAiReply — several messages in a row', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it('answers once, from the run that saw the last message', async () => {
+    const pending: ((text: string) => void)[] = []
+    h.generateReply.mockImplementation(
+      () => new Promise((resolve) => pending.push((text) => resolve({ text, handoff: false }))),
+    )
+    const first = dispatchInboundToAiReply(ARGS)
+    await tick()
+    const second = dispatchInboundToAiReply(ARGS)
+    await tick()
+    expect(pending).toHaveLength(2)
+    pending[0]('to "Hi"')
+    pending[1]('to "Hi" and "what does it cost?"')
+    await Promise.all([first, second])
+    expect(h.engineSendText.mock.calls.map(([m]) => m.text)).toEqual([
+      'to "Hi" and "what does it cost?"',
+    ])
+    expect(h.state.rpcCalls).toHaveLength(1)
+  })
+
+  it('leaves it to the newer run when the older one is slower to start', async () => {
+    let releaseOlder!: () => void
+    h.buildConversationContext.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (releaseOlder = resolve))
+      return [{ role: 'user', content: 'Hi' }]
+    })
+    let finishNewer!: (v: unknown) => void
+    h.generateReply.mockImplementationOnce(() => new Promise((resolve) => (finishNewer = resolve)))
+    const older = dispatchInboundToAiReply(ARGS)
+    await tick()
+    const newer = dispatchInboundToAiReply(ARGS)
+    await tick()
+    releaseOlder()
+    await older
+    finishNewer({ text: 'the one answer', handoff: false })
+    await newer
+    expect(h.engineSendText.mock.calls.map(([m]) => m.text)).toEqual(['the one answer'])
+  })
+
+  it('sends nothing once the customer wrote STOP', async () => {
+    h.generateReply.mockImplementation(async () => {
+      await abortInFlightAi('conv-1', 'customer_opted_out')
+      return { text: 'Anything else?', handoff: false }
+    })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
   })
 })

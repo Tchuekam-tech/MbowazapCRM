@@ -3,6 +3,8 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { useAuth } from "@/hooks/use-auth";
 import { CURRENCIES } from "@/lib/currency";
 import type {
@@ -44,6 +46,8 @@ interface DealFormProps {
   onSaved: () => void;
 }
 
+type DealContact = Pick<Contact, "id" | "name" | "phone" | "wa_username" | "wa_user_id">;
+
 export function DealForm({
   open,
   onOpenChange,
@@ -66,7 +70,7 @@ export function DealForm({
   const [expectedCloseDate, setExpectedCloseDate] = useState("");
   const [notes, setNotes] = useState("");
 
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contacts, setContacts] = useState<DealContact[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [linkedConversation, setLinkedConversation] =
     useState<Conversation | null>(null);
@@ -113,11 +117,21 @@ export function DealForm({
     let cancelled = false;
     (async () => {
       const [c, p] = await Promise.all([
-        supabase.from("contacts").select("*").order("name"),
+        fetchAllRows<DealContact>((from, to) =>
+          supabase
+            .from("contacts")
+            .select("id, name, phone, wa_username, wa_user_id")
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ).catch((err) => {
+          console.error("Failed to load contacts:", err);
+          return [];
+        }),
         supabase.from("profiles").select("*").order("full_name"),
       ]);
       if (cancelled) return;
-      setContacts((c.data ?? []) as Contact[]);
+      setContacts(c);
       setProfiles((p.data ?? []) as Profile[]);
     })();
     return () => {
@@ -279,7 +293,7 @@ export function DealForm({
                 <option value="">{t("selectContact")}</option>
                 {contacts.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name || c.phone}
+                    {c.name || contactHandle(c)}
                   </option>
                 ))}
               </select>

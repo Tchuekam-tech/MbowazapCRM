@@ -25,6 +25,7 @@ import {
   Save,
 } from 'lucide-react';
 import { IntelligenceSvg, SparkPulseSvg } from '@/components/icons/app-svg';
+import { isSendKey } from '@/lib/keyboard';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -925,7 +926,7 @@ export function JarvisCommandTab({
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (isSendKey(e)) {
                   e.preventDefault();
                   void handleSendCommand();
                 }

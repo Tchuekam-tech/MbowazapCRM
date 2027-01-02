@@ -18,6 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { mergeContacts } from '@/lib/contacts/merge';
+import { markContactOptedOut, tagContactByName } from '@/lib/contacts/tag-by-name';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
 import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
@@ -47,7 +48,6 @@ import {
   applyDealClosed,
   MBOWAZAP_TAGS,
   setConversationAiPaused,
-  tagContact,
 } from './crm';
 import type {
   BridgeEvent,
@@ -371,6 +371,28 @@ async function openConversation(
   return result.conversation;
 }
 
+/**
+ * Follow-up work once the message row exists. A redelivered batch stops at
+ * that row, so failing here would lose everything after it for good —
+ * automations, flows, the AI reply. Retry once, then log and carry on.
+ */
+async function afterStored(
+  label: string,
+  step: () => PromiseLike<{ error: { message: string } | null } | void>
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await step();
+      if (result?.error) throw new Error(result.error.message);
+      return;
+    } catch (err) {
+      if (attempt < 2) continue;
+      console.error(`[mbowazap/ingest] ${label} failed:`, err);
+      return;
+    }
+  }
+}
+
 async function ingestMessage(
   ctx: IngestContext,
   account: MbowazapAccount,
@@ -430,22 +452,23 @@ async function ingestMessage(
   if (!inserted || inserted.length === 0) return;
 
   const preview = contentText || `[${e.kind}]`;
-
-  if (e.history) {
-    const last = conversation.last_message_at
-      ? Date.parse(conversation.last_message_at)
-      : 0;
-    if (e.timestamp * 1000 >= last) {
-      const { error } = await db
+  const movePreview = () =>
+    afterStored('conversation preview update', () =>
+      db
         .from('conversations')
         .update({
           last_message_text: preview,
           last_message_at: createdAt,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', conversation.id);
-      if (error) fail('history conversation preview update failed', error);
-    }
+        .eq('id', conversation.id)
+    );
+
+  if (e.history) {
+    const last = conversation.last_message_at
+      ? Date.parse(conversation.last_message_at)
+      : 0;
+    if (e.timestamp * 1000 >= last) await movePreview();
     return;
   }
 
@@ -468,30 +491,24 @@ async function ingestMessage(
     const last = conversation.last_message_at
       ? Date.parse(conversation.last_message_at)
       : 0;
-    if (e.timestamp * 1000 >= last) {
-      const { error } = await db
-        .from('conversations')
-        .update({
-          last_message_text: preview,
-          last_message_at: createdAt,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', conversation.id);
-      if (error) fail('conversation preview update failed', error);
-    }
+    if (e.timestamp * 1000 >= last) await movePreview();
     return;
   }
 
   // Unread bump + preview in one statement (migration 037), so two
   // concurrent inbound messages can't lose an increment (issue #369).
-  const { error: bumpError } = await db.rpc('bump_conversation_on_inbound', {
-    p_conversation_id: conversation.id,
-    p_last_message_text: preview,
+  await afterStored('conversation bump', () =>
+    db.rpc('bump_conversation_on_inbound', {
+      p_conversation_id: conversation.id,
+      p_last_message_text: preview,
+    })
+  );
+  await afterStored('reopening the conversation', async () => {
+    await reopenClosedConversation(db, conversation);
   });
-  if (bumpError) fail('conversation bump failed', bumpError);
-
-  await reopenClosedConversation(db, conversation);
-  await flagBroadcastReplyIfAny(db, account.accountId, contact.id);
+  await afterStored('broadcast reply flag', () =>
+    flagBroadcastReplyIfAny(db, account.accountId, contact.id)
+  );
 
   ctx.defer(() =>
     dispatchInboundLifecycle(db, {
@@ -714,12 +731,12 @@ async function applyEvent(
     case 'tally.submitted': {
       const resolved = await resolveContact(db, account, event.chat, true);
       if (!resolved) return;
-      return tagContact(db, account, resolved.contact.id, MBOWAZAP_TAGS.tallySubmitted);
+      return tagContactByName(db, account, resolved.contact.id, MBOWAZAP_TAGS.tallySubmitted);
     }
     case 'contact.opted_out': {
       const resolved = await resolveContact(db, account, event.chat, true);
       if (!resolved) return;
-      await tagContact(db, account, resolved.contact.id, MBOWAZAP_TAGS.optedOut);
+      await markContactOptedOut(db, account, resolved.contact.id);
       const conversation = await findConversation(
         db,
         account.accountId,
@@ -761,10 +778,13 @@ export async function ingestBatch(
       if (event.eventId) {
         const { data: seen } = await ctx.db
           .from('mbowazap_events')
-          .select('event_id')
+          .select('event_id, account_id')
           .eq('event_id', event.eventId)
           .maybeSingle();
-        if (seen) {
+        // The bot derives ids from the WhatsApp ids, so a number moved to
+        // another workspace re-sends its history under ids the previous one
+        // already consumed: a duplicate only counts within one workspace.
+        if (seen && (!account || seen.account_id === account.accountId)) {
           accepted += 1;
           continue;
         }
@@ -776,6 +796,10 @@ export async function ingestBatch(
         throw new IngestRejection(
           `no wacrm account is paired with ${batch.session}`
         );
+      } else if (account.state === 'pairing') {
+        // Until the link completes, the number is only what somebody typed
+        // into the pairing form: its traffic may belong to someone else.
+        throw new IngestRejection(`${batch.session} is still being paired`);
       } else {
         await applyEvent(ctx, account, event);
       }
@@ -783,14 +807,17 @@ export async function ingestBatch(
       if (event.eventId) {
         const { error: recordErr } = await ctx.db
           .from('mbowazap_events')
-          .insert({
-            event_id: event.eventId,
-            session: batch.session,
-            event_type: event.type,
-            account_id: account?.accountId ?? null,
-            processed_at: new Date(ctx.now?.() ?? Date.now()).toISOString(),
-          });
-        if (recordErr && !isUniqueViolation(recordErr)) {
+          .upsert(
+            {
+              event_id: event.eventId,
+              session: batch.session,
+              event_type: event.type,
+              account_id: account?.accountId ?? null,
+              processed_at: new Date(ctx.now?.() ?? Date.now()).toISOString(),
+            },
+            { onConflict: 'event_id' }
+          );
+        if (recordErr) {
           console.warn('[mbowazap] recording event_id failed:', recordErr.message);
         }
       }

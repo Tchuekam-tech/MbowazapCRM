@@ -195,6 +195,7 @@
       "unassign": "Retirer l’attribution",
       "noTeammates": "Aucun collaborateur disponible",
       "me": " (moi)",
+      "loadEarlier": "Charger les messages précédents",
       "noMessagesYet": "Aucun message pour le moment",
       "sendTemplateHint": "Envoyez un modèle pour démarrer la conversation",
       "selectConversation": "Sélectionnez une conversation",
@@ -571,6 +572,7 @@
       "creating": "Création en cours...",
       "createPipelineBtn": "Créer le pipeline",
       "toastFailedLoadPipelines": "Échec du chargement des pipelines",
+      "toastFailedLoad": "Impossible de charger vos pipelines. Actualisez la page pour réessayer.",
       "toastFailedMoveDeal": "Échec du déplacement de l'opportunité",
       "toastFailedCreatePipeline": "Échec de la création du pipeline",
       "toastPipelineCreated": "Pipeline créé",
@@ -761,7 +763,11 @@
       "toastNotLinked": "Votre profil n’est lié à aucun compte.",
       "toastFailedDraft": "Échec de l’enregistrement du brouillon : {error}",
       "toastDraftSaved": "Brouillon enregistré",
-      "toastScheduled": "Diffusion planifiée avec succès"
+      "toastScheduled": "Diffusion planifiée avec succès",
+      "cloudOnlyTitle": "Les diffusions nécessitent l’API officielle WhatsApp Cloud",
+      "cloudOnlyBody": "Votre numéro est connecté via MboWazap, qui ne peut écrire qu’aux personnes qui vous ont écrit en premier. Utilisez une campagne dans Marketing Studio pour les joindre, ou connectez l’API Cloud pour envoyer cette diffusion. Vous pouvez toujours enregistrer un brouillon.",
+      "cloudOnlyCampaigns": "Ouvrir les campagnes",
+      "cloudOnlySettings": "Paramètres de connexion"
     },
     "wizard": {
       "next": "Suivant",
@@ -1026,7 +1032,8 @@
         "email": "E-mail",
         "company": "Entreprise",
         "customFields": "Champs personnalisés",
-        "unknown": "{id} (champ inconnu)"
+        "unknown": "{id} (champ inconnu)",
+        "phone": "Téléphone"
       },
       "agents": {
         "select": "Sélectionnez un agent…",
@@ -1106,7 +1113,9 @@
         "matchWordHint": "Détecte le mot-clé uniquement comme mot isolé, afin que « non » ne se déclenche plus sur « annonce ». Idéal pour les mots-clés courts dans les langues séparées par des espaces ; utilisez « Contient » pour les langues écrites sans espaces.",
         "matchExact": "Exacte",
         "closeConversationHint": "Définit le statut de la conversation sur « fermée ». Aucune configuration requise."
-      }
+      },
+      "timeZoneHint": "Les heures sont celles du fuseau {zone}.",
+      "scheduleNoContact": "Une planification ne concerne aucun client : utilisez-la avec les étapes webhook, affaire, attente et heure de la journée."
     }
   },
   "Flows": {
@@ -1461,6 +1470,7 @@
       "placeholder": "ex. Newsletter",
       "useColor": "Utiliser la couleur {color}",
       "addTag": "Ajouter une étiquette",
+      "deleteOptOutWarning": "Cette étiquette signale les clients qui ont demandé à ne plus être contactés. Sans elle, les campagnes les atteindront de nouveau.",
       "deleteTag": "Supprimer l’étiquette",
       "deleteConfirm": "Supprimer l’étiquette « {name} » ? Elle sera retirée de tous les contacts et cette action est irréversible.",
       "cancel": "Annuler",
@@ -1473,7 +1483,11 @@
         "cyan": "Cyan",
         "blue": "Bleu",
         "violet": "Violet",
-        "pink": "Rose"
+        "pink": "Rose",
+        "teal": "Bleu canard",
+        "sky": "Bleu ciel",
+        "slate": "Ardoise",
+        "rose": "Rose vif"
       }
     },
     "templates": {

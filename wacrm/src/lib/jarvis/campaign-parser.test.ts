@@ -97,6 +97,21 @@ describe('Jarvis Campaign Contact List & Template Parser', () => {
     expect(fallbackRendered).toBe('Bonjour à vous, voici notre offre.');
   });
 
+  it('reads local numbers, keeping the leading 0 where it is part of the number', () => {
+    const phones = (text: string, defaultCountryCode: string) =>
+      parseRawContactList(text, { defaultCountryCode }).contacts.map((c) => c.phone);
+    expect(phones('Awa, 0708091011', '225')).toEqual(['2250708091011']);
+    expect(phones('Brice, 06 612 34 56', '242')).toEqual(['242066123456']);
+    expect(phones('Claire, 06 12 34 56 78', '33')).toEqual(['33612345678']);
+    expect(phones('Didier, 673 39 54 93', '237')).toEqual(['237673395493']);
+  });
+
+  it('inserts a name as it is written', () => {
+    expect(renderCampaignMessage('Bonjour {{name}}', { name: 'Cash $$ & $& Co' })).toBe(
+      'Bonjour Cash $$ & $& Co'
+    );
+  });
+
   it('keeps random campaign delays strictly within [minDelaySeconds, maxDelaySeconds]', () => {
     expect(computeRandomDelayMs(5, 20, () => 0)).toBe(5000);
     expect(computeRandomDelayMs(5, 20, () => 1)).toBe(20000);

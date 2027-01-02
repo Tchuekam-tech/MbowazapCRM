@@ -78,16 +78,17 @@ export function PipelineSettings({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Reset form state when the dialog opens or its prop inputs change
-  // — legitimate prop-driven sync.
-  /* eslint-disable react-hooks/set-state-in-effect */
+  // Reset form state when the dialog opens. Not when `stages` changes:
+  // adding or removing a stage reloads them, and that would discard the
+  // renames and reordering not saved yet.
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!open) return;
     setName(pipeline.name);
     setLocalStages([...stages].sort((a, b) => a.position - b.position));
     setShowDeleteConfirm(false);
-  }, [open, pipeline, stages]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [open, pipeline.id]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

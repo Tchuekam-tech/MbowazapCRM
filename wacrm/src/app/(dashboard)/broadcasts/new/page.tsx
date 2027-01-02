@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -11,7 +12,7 @@ import { Step2SelectAudience } from '@/components/broadcasts/step2-select-audien
 import { Step3Personalize } from '@/components/broadcasts/step3-personalize';
 import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
 import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
-import { Check } from 'lucide-react';
+import { AlertTriangle, Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 const steps = [
@@ -47,8 +48,31 @@ export default function NewBroadcastPage() {
   const [headerMediaUrl, setHeaderMediaUrl] = useState('');
   const [name, setName] = useState('');
 
+  // A number linked through MboWazap cannot send templates: every
+  // recipient would fail. Say so before the wizard is filled in.
+  const [cloudOnly, setCloudOnly] = useState(false);
+  useEffect(() => {
+    if (!accountId) return;
+    let stale = false;
+    void createClient()
+      .from('whatsapp_config')
+      .select('provider')
+      .eq('account_id', accountId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!stale) setCloudOnly(data?.provider === 'mbowazap');
+      });
+    return () => {
+      stale = true;
+    };
+  }, [accountId]);
+
   async function handleSend() {
     if (!template) return;
+    if (cloudOnly) {
+      toast.error(t('cloudOnlyTitle'));
+      return;
+    }
 
     try {
       const broadcastId = await createAndSendBroadcast({
@@ -76,6 +100,10 @@ export default function NewBroadcastPage() {
 
   async function handleSchedule(scheduledAtIso: string) {
     if (!template) return;
+    if (cloudOnly) {
+      toast.error(t('cloudOnlyTitle'));
+      return;
+    }
 
     try {
       const broadcastId = await scheduleBroadcast(
@@ -170,6 +198,27 @@ export default function NewBroadcastPage() {
         </p>
       </div>
 
+      {cloudOnly && (
+        <div
+          role="status"
+          className="flex gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm"
+        >
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <div className="space-y-1">
+            <p className="font-medium text-foreground">{t('cloudOnlyTitle')}</p>
+            <p className="text-muted-foreground">{t('cloudOnlyBody')}</p>
+            <p className="flex flex-wrap gap-4 pt-1">
+              <Link href="/marketing?tab=campaigns" className="font-medium text-primary underline-offset-4 hover:underline">
+                {t('cloudOnlyCampaigns')}
+              </Link>
+              <Link href="/settings?tab=whatsapp" className="font-medium text-primary underline-offset-4 hover:underline">
+                {t('cloudOnlySettings')}
+              </Link>
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Step Indicator */}
       <div className="flex items-center justify-between">
         {steps.map((step, index) => {
@@ -222,7 +271,15 @@ export default function NewBroadcastPage() {
           {currentStep === 0 && (
             <Step1ChooseTemplate
               selectedTemplate={template}
-              onSelect={setTemplate}
+              onSelect={(next) => {
+                // Values filled in for one template mean nothing to
+                // another, and its header image must not go out with it.
+                if (next.id !== template?.id) {
+                  setVariables({});
+                  setHeaderMediaUrl('');
+                }
+                setTemplate(next);
+              }}
               onNext={() => setCurrentStep(1)}
               onBack={() => router.push('/broadcasts')}
             />

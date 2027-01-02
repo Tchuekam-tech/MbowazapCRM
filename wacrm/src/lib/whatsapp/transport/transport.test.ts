@@ -356,6 +356,9 @@ describe('MboWazap transport — bridge errors', () => {
   });
 
   it('reports a missing bridge configuration as a typed 503', () => {
+    // Independent of what the developer's shell exports.
+    vi.stubEnv('MBOWAZAP_BOT_URL', '');
+    vi.stubEnv('MBOWAZAP_SECRET', '');
     const { db } = fakeDb({ count: 1, error: null });
     let caught: unknown;
     try {
@@ -365,6 +368,7 @@ describe('MboWazap transport — bridge errors', () => {
     }
     expect(caught).toBeInstanceOf(SendMessageError);
     expect(caught).toMatchObject({ code: 'mbowazap_not_configured', status: 503 });
+    vi.unstubAllEnvs();
   });
 });
 

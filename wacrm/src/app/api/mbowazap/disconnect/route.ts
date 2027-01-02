@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
 import { createMbowazapClient } from '@/lib/mbowazap/client';
 
@@ -30,28 +31,32 @@ export async function POST() {
     const envResult = readMbowazapEnv();
     if (envResult.ok) {
       const client = createMbowazapClient(envResult.env);
-      if (config.mbowazap_session) {
+      // While pairing, the session is only a number somebody typed: cancel our
+      // own attempt, never log out whoever that number belongs to.
+      if (config.mbowazap_state === 'pairing') {
+        if (config.mbowazap_pairing_ref) {
+          const pairingRef = config.mbowazap_pairing_ref;
+          try {
+            await client.cancelPairing(
+              config.mbowazap_session
+                ? { method: 'code', phone: config.mbowazap_session, pairingRef }
+                : { method: 'qr', pairingRef }
+            );
+          } catch (err) {
+            console.warn('[mbowazap/disconnect] remote pairing cancel warning:', err);
+          }
+        }
+      } else if (config.mbowazap_session) {
         try {
           await client.logout(config.mbowazap_session);
         } catch (err) {
           console.warn('[mbowazap/disconnect] remote logout warning:', err);
         }
-      } else if (
-        config.mbowazap_state === 'pairing' &&
-        config.mbowazap_pairing_ref
-      ) {
-        try {
-          await client.cancelPairing({
-            method: 'qr',
-            pairingRef: config.mbowazap_pairing_ref,
-          });
-        } catch (err) {
-          console.warn('[mbowazap/disconnect] remote QR cancel warning:', err);
-        }
       }
     }
 
-    const { error: updateError } = await ctx.supabase
+    // Members can't write this table themselves (migration 063).
+    const { error: updateError } = await supabaseAdmin()
       .from('whatsapp_config')
       .update({
         mbowazap_state: 'disconnected',

@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 
 const { isPublicAddress, isPublicHttpUrl } = require('../lib/netGuard');
-const { getSafeUrlInfo } = require('../lib/safeLinkPreview');
+const { getSafeUrlInfo, getLinkPreview } = require('../lib/safeLinkPreview');
 const { ownerAlertJid } = require('../lib/ownerAlerts');
+const { isStopRequested, isHumanRequested } = require('../lib/securityManager');
 const { startHealthCheckServer, authorizeDashboard } = require('../lib/healthCheck');
 
 test('only public unicast addresses pass', () => {
@@ -44,6 +45,47 @@ test('link previews never fetch private addresses', async () => {
     assert.equal(preview['matched-text'], 'shop.example');
     assert.equal(preview.jpegThumbnail, undefined);
     assert.deepEqual(fetched, ['https://shop.example']);
+});
+
+test('a hostile page cannot keep the gateway busy, and a normal one still previews', async () => {
+    const options = { timeout: 1000, handleRedirects: (from, to) => new URL(from).hostname === new URL(to).hostname };
+    const page = (html, init = {}) => async () =>
+        new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' }, ...init });
+    const head = '<html><head><title>Boutique &amp; Co</title><meta property="og:description" content="Mode à Douala">'
+        + '<meta property="og:image" content="https://shop.test/a.jpg"></head><body>';
+
+    const normal = await getLinkPreview('https://shop.test/', { ...options, fetchImpl: page(head + '<p>Salut</p>') });
+    assert.equal(normal.title, 'Boutique & Co');
+    assert.equal(normal.description, 'Mode à Douala');
+    assert.deepEqual(normal.images, ['https://shop.test/a.jpg']);
+
+    const started = Date.now();
+    const nested = await getLinkPreview('https://evil.test/', { ...options, fetchImpl: page(head + '<div>'.repeat(60000)) });
+    assert.equal(nested.title, 'Boutique & Co');
+    await getLinkPreview('https://evil.test/', { ...options, fetchImpl: page('<meta '.repeat(200000)) });
+    assert.ok(Date.now() - started < 1500, 'parsing stays quick');
+
+    // An endless page: only the start is read.
+    let pulled = 0;
+    const endless = async () => new Response(new ReadableStream({
+        pull(c) { pulled += 1; c.enqueue(Buffer.from(pulled === 1 ? head : ' '.repeat(65536))); },
+    }), { headers: { 'content-type': 'text/html' } });
+    assert.equal((await getLinkPreview('https://evil.test/', { ...options, fetchImpl: endless })).title, 'Boutique & Co');
+    assert.ok(pulled < 40, `read ${pulled} chunks`);
+
+    // Redirects stay on the host that was checked.
+    const visited = [];
+    const redirecting = (to) => async (url) => {
+        visited.push(String(url));
+        return visited.length === 1
+            ? new Response(null, { status: 302, headers: { location: to } })
+            : page(head)();
+    };
+    await assert.rejects(getLinkPreview('https://shop.test/', { ...options, fetchImpl: redirecting('http://10.0.0.1/') }), /another host/);
+    assert.deepEqual(visited, ['https://shop.test/']);
+    visited.length = 0;
+    assert.equal((await getLinkPreview('https://shop.test/', { ...options, fetchImpl: redirecting('/fr') })).title, 'Boutique & Co');
+    assert.deepEqual(visited, ['https://shop.test/', 'https://shop.test/fr']);
 });
 
 function req(headers = {}, remoteAddress = '127.0.0.1') {
@@ -121,4 +163,25 @@ test('text to speech splits long text and joins the audio', async (t) => {
     const sent = [];
     await tts({ sendMessage: async (_jid, content) => sent.push(content) }, 'chat', words, undefined, 'fr');
     assert.equal(sent[0].audio.toString(), 'mp3'.repeat(parts.length));
+});
+
+test('a request to stop is understood with its accents and apostrophes', () => {
+    for (const text of ['STOP', 'Arrêt', 'Désinscrire.', "Merci de ne plus m'écrire", 'Arrêtez de m’écrire !',
+        'arrete de mecrire', 'Je ne suis pas intéressé', 'Supprimez mon numéro svp']) {
+        assert.equal(isStopRequested(text), true, text);
+    }
+    for (const text of ['Le bus ne stoppe pas ici', 'Écrivez-moi demain', 'Je suis très intéressé', '']) {
+        assert.equal(isStopRequested(text), false, text);
+    }
+});
+
+test('ordinary sentences do not hand the conversation to a human', () => {
+    for (const text of ['Une table pour 4 personnes ce soir', 'Il n’y a personne au magasin ?',
+        'Combien pour une personne ?', 'Pouvez-vous me conseiller un produit ?', 'Je veux un tee-shirt personnalisé']) {
+        assert.equal(isHumanRequested(text), false, text);
+    }
+    for (const text of ['Je veux parler à quelqu’un', "parler a quelqu'un", 'Parler à une vraie personne', 'agent',
+        'Un conseiller svp', 'Passez-moi le responsable', 'Humain !', 'M. Tchuekam est là ?', 'Loïc ?']) {
+        assert.equal(isHumanRequested(text), true, text);
+    }
 });
