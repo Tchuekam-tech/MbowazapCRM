@@ -222,7 +222,15 @@ export default function NewBroadcastPage() {
           {currentStep === 0 && (
             <Step1ChooseTemplate
               selectedTemplate={template}
-              onSelect={setTemplate}
+              onSelect={(next) => {
+                // Values filled in for one template mean nothing to
+                // another, and its header image must not go out with it.
+                if (next.id !== template?.id) {
+                  setVariables({});
+                  setHeaderMediaUrl('');
+                }
+                setTemplate(next);
+              }}
               onNext={() => setCurrentStep(1)}
               onBack={() => router.push('/broadcasts')}
             />

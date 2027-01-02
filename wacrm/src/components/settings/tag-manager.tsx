@@ -22,6 +22,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { isOptOutTagName } from '@/lib/contacts/opt-out';
 import { cn } from '@/lib/utils';
 import { useTranslations } from 'next-intl';
 import type { Tag } from '@/types';
@@ -257,6 +258,7 @@ export function TagManager() {
             <DialogTitle>{t('deleteTag')}</DialogTitle>
             <DialogDescription>
               {tagToDelete ? t('deleteConfirm', { name: tagToDelete.name }) : null}
+              {isOptOutTagName(tagToDelete?.name) ? ` ${t('deleteOptOutWarning')}` : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dialog";
 import { useCan } from "@/hooks/use-can";
 import { cn } from "@/lib/utils";
+import { isSendKey } from "@/lib/keyboard";
 import { toast } from "sonner";
 import {
   uploadAccountMedia,
@@ -238,7 +239,7 @@ export function MessageComposer({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (isSendKey(e)) {
         e.preventDefault();
         handleSend();
       }
@@ -880,7 +881,7 @@ function MediaDraftPreview({
             maxLength={MEDIA_CAPTION_MAX}
             onChange={(e) => onCaptionChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (isSendKey(e)) {
                 e.preventDefault();
                 onSend();
               }

@@ -1466,6 +1466,7 @@
       "placeholder": "e.g. Newsletter",
       "useColor": "Use {color}",
       "addTag": "Add tag",
+      "deleteOptOutWarning": "This tag marks customers who asked not to be messaged. Without it, campaigns will reach them again.",
       "deleteTag": "Delete tag",
       "deleteConfirm": "Delete the tag \"{name}\"? This removes it from all contacts and cannot be undone.",
       "cancel": "Cancel",

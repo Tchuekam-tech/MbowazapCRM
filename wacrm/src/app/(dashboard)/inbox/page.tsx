@@ -663,7 +663,7 @@ function InboxPageInner() {
             On mobile (<lg), surfaced via the inline header button & slide-over drawer. */}
         {contactPanelOpen && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar key={activeContact?.id} contact={activeContact} />
           </div>
         )}
       </div>
@@ -678,7 +678,7 @@ function InboxPageInner() {
             <SheetTitle>Contact Details</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar key={activeContact?.id} contact={activeContact} />
           </div>
         </SheetContent>
       </Sheet>

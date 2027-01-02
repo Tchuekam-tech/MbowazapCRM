@@ -188,9 +188,13 @@ export function VideoComposerTab({
   } | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
 
-  // Sync external preselection from Library -> "Schedule Again"
+  // Sync external preselection from Library -> "Schedule Again", once: this
+  // effect also runs when the title or the library changes, and must not
+  // swap the video picked since for the preselected one.
+  const appliedPreselection = useRef<string | null>(null);
   useEffect(() => {
-    if (preselectedAssetId) {
+    if (preselectedAssetId && appliedPreselection.current !== preselectedAssetId) {
+      appliedPreselection.current = preselectedAssetId;
       setSourceMode('library');
       setSelectedAssetId(preselectedAssetId);
       const match = assets.find((a) => a.id === preselectedAssetId);

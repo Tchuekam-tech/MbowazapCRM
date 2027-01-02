@@ -33,10 +33,6 @@ export function PasswordForm() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile?.email) {
-      toast.error(t('cannotChangeNoEmail'));
-      return;
-    }
     if (next.length < MIN_PASSWORD) {
       setConfirmError(t('passwordTooShort', { min: MIN_PASSWORD }));
       return;
@@ -49,12 +45,22 @@ export function PasswordForm() {
     setSaving(true);
 
     try {
+      // The address they sign in with. `profile.email` is a copy and may be
+      // an older one.
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user?.email) {
+        toast.error(t('cannotChangeNoEmail'));
+        return;
+      }
+
       // Supabase doesn't expose a "verify password without issuing a
       // session" API, so we re-authenticate with the provided current
       // password. If it matches, the session refreshes silently; if it
       // doesn't, we abort before calling updateUser.
       const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: profile.email,
+        email: user.email,
         password: current,
       });
       if (signInError) {

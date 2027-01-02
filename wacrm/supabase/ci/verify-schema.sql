@@ -298,6 +298,14 @@ BEGIN
     RAISE EXCEPTION 'deals still block deleting a contact — migration 063 did not apply';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'on_auth_user_email_changed' AND tgrelid = 'auth.users'::regclass
+  ) OR pg_get_functiondef('public.filter_contacts_by_tags(uuid[],text,int,int)'::regprocedure)
+       NOT LIKE '%phone_normalized%' THEN
+    RAISE EXCEPTION 'profile emails or the tag search are outdated — migration 064 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

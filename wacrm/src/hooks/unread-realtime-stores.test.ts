@@ -169,6 +169,36 @@ describe("shared realtime unread stores", () => {
     unsubRemount();
   });
 
+  it("counts again instead of trusting an update or a deletion", async () => {
+    vi.useFakeTimers();
+    try {
+      const unsubscribe = subscribeUnreadNotifications(vi.fn());
+      await vi.runAllTimersAsync();
+      expect(getUnreadNotificationsSnapshot()).toBe(3);
+      const channel = mockState.channels.get(mockState.createdTopics[0])!;
+
+      // Somebody else's notification is deleted: only its id arrives.
+      channel.callbacks.forEach((cb) =>
+        cb({ eventType: "DELETE", new: {}, old: { id: "not-ours" } }),
+      );
+      await vi.runAllTimersAsync();
+      expect(getUnreadNotificationsSnapshot()).toBe(3);
+
+      // Two of ours are read.
+      mockState.notificationsCount = 1;
+      for (const id of ["n1", "n2"]) {
+        channel.callbacks.forEach((cb) =>
+          cb({ eventType: "UPDATE", new: { id, read_at: "2026-01-01" }, old: { id } }),
+        );
+      }
+      await vi.runAllTimersAsync();
+      expect(getUnreadNotificationsSnapshot()).toBe(1);
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shares a single total-unread channel across Sidebar and MobileBottomDock without colliding", async () => {
     const sidebarListener = vi.fn();
     const dockListener = vi.fn();

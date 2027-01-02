@@ -1466,6 +1466,7 @@
       "placeholder": "p. ej. Newsletter",
       "useColor": "Usar {color}",
       "addTag": "Agregar etiqueta",
+      "deleteOptOutWarning": "Esta etiqueta marca a los clientes que pidieron no recibir mensajes. Sin ella, las campañas volverán a llegarles.",
       "deleteTag": "Eliminar etiqueta",
       "deleteConfirm": "¿Eliminar la etiqueta \"{name}\"? Se quitará de todos los contactos y no se puede deshacer.",
       "cancel": "Cancelar",

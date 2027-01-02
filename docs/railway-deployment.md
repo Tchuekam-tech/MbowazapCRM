@@ -52,6 +52,7 @@ Apply the latest migrations in Supabase SQL Editor:
 - `wacrm/supabase/migrations/061_atomic_graph_saves.sql` (saves automations and flows in one transaction)
 - `wacrm/supabase/migrations/062_managed_ai_quota.sql` (adds the monthly allowance for businesses on your AI key)
 - `wacrm/supabase/migrations/063_tenant_reference_hardening.sql` (stops a workspace claiming another one's WhatsApp number or contacts, and lets contacts with linked deals be deleted). **Deploy the CRM first, then apply it**: older CRM builds cannot save a WhatsApp connection once it is in place
+- `wacrm/supabase/migrations/064_profile_email_and_tag_search.sql` (keeps a member's shown email in step with the one they sign in with, and fixes contact search with a tag selected). Can be applied before or after the deploy
 
 ## 3. Always-Up & Ultra-Fast Server Hardening
 

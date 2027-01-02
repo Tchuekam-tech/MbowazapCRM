@@ -1466,6 +1466,7 @@
       "placeholder": "ex. Newsletter",
       "useColor": "Utiliser la couleur {color}",
       "addTag": "Ajouter une étiquette",
+      "deleteOptOutWarning": "Cette étiquette signale les clients qui ont demandé à ne plus être contactés. Sans elle, les campagnes les atteindront de nouveau.",
       "deleteTag": "Supprimer l’étiquette",
       "deleteConfirm": "Supprimer l’étiquette « {name} » ? Elle sera retirée de tous les contacts et cette action est irréversible.",
       "cancel": "Annuler",
