@@ -33,7 +33,7 @@ const path = require('path');
 const axios = require('axios');
 const { handleMessages, handleGroupParticipantUpdate, handleStatus, resetAntiBanState, trackBotSentId } = require('./main');
 const { sanitizeOutgoingContent } = require('./lib/policyGuard');
-const { acquireGlobalSendSlot } = require('./lib/securityManager');
+const { acquireSendSlot } = require('./lib/securityManager');
 const PhoneNumber = require('awesome-phonenumber');
 const { imageToWebp, videoToWebp, writeExifImg, writeExifVid } = require('./lib/exif');
 const { smsg, isUrl, generateMessageTag, getBuffer, getSizeMedia, sleep, reSize } = require('./lib/myfunc');
@@ -496,7 +496,7 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
         msgRetryCounterCache,
     });
 
-    // Anti-Ban Send Wrapper (LID->PN Resolution + Sanitization + Global Token Bucket + Jittered Pacing)
+    // Anti-Ban Send Wrapper (LID->PN Resolution + Sanitization + Token Bucket + Jittered Pacing)
     if (!XeonBotInc._antiBanWrapped) {
         const originalSendMessage = XeonBotInc.sendMessage.bind(XeonBotInc);
         const lastSentMap = new Map();
@@ -531,8 +531,8 @@ async function startXeonBotIncUnlocked(phoneNumber = ownerNum) {
             const ownerNumClean = String(settings.ownerNumber || '').replace(/[^0-9]/g, '');
             const targetClean = String(targetJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 
-            // 2. Global Token Bucket Rate-Limit Check
-            await acquireGlobalSendSlot();
+            // 2. Token Bucket Rate-Limit Check (each paired number has its own)
+            await acquireSendSlot(phoneNumber);
 
             // 3. Per-chat human pacing with jitter (compute clock AFTER token bucket wait; skip for owner)
             if (!ownerNumClean || targetClean !== ownerNumClean) {

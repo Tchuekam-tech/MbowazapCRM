@@ -91,9 +91,9 @@ describe('findOrCreateContact', () => {
 
 describe('setContactTags', () => {
   /**
-   * Fake just enough of the Supabase query builder for the two
-   * `contact_tags` calls `setContactTags` makes: the current-joins read
-   * and the diff delete. Records which tag ids were removed.
+   * Fake just enough of the Supabase query builder for the calls
+   * `setContactTags` makes: the current-joins read, the names of the tags
+   * about to go, and the diff delete. Records which tag ids were removed.
    */
   function fakeContactTagsDb(currentTagIds: string[]) {
     const removed: string[] = [];
@@ -115,6 +115,19 @@ describe('setContactTags', () => {
     };
     const db = {
       from: (table: string) => {
+        if (table === 'tags') {
+          return {
+            select: () => ({
+              in: async (_col: string, ids: string[]) => ({
+                data: ids.map((id) => ({
+                  id,
+                  name: id === 'tag-out' ? 'Opted out' : id,
+                })),
+                error: null,
+              }),
+            }),
+          };
+        }
         expect(table).toBe('contact_tags');
         return builder;
       },
@@ -175,5 +188,17 @@ describe('setContactTags', () => {
 
     expect(addContactTagAndDispatch).not.toHaveBeenCalled();
     expect(removed.sort()).toEqual(['tag-a', 'tag-c']);
+  });
+
+  it('keeps a customer opted out when an integration replaces their tags', async () => {
+    const replaced = fakeContactTagsDb(['tag-c', 'tag-out']);
+    await setContactTags(replaced.db, 'acc', 'user', 'c1', ['a']);
+    expect(replaced.removed).toEqual(['tag-c']);
+
+    // Clearing every tag resolves no names at all.
+    resolveImportTagIds.mockResolvedValue({ tagIdByKey: new Map(), skippedNames: [] });
+    const cleared = fakeContactTagsDb(['tag-c', 'tag-out']);
+    await setContactTags(cleared.db, 'acc', 'user', 'c1', []);
+    expect(cleared.removed).toEqual(['tag-c']);
   });
 });

@@ -145,20 +145,18 @@ Login, sign-up, session handling, password recovery, route protection, invitatio
 
 ## 6. Remaining risks
 
-None of these blocks a release.
+None of these blocks a release. A follow-up on 2 January 2027 resolved four that were listed here: official WhatsApp API messages are stored before Meta gets its answer, each paired number has its own send limit, the public API can't remove an opt-out, and the MCP server uses `zod` 4. It also moved the services and CI from Node 20, out of support since 30 April 2026, to Node 24.
 
 | Risk | Consequence | Suggestion |
 | --- | --- | --- |
-| The gateway is one process for every business, with one send limit (15 a minute) shared by all | A busy business slows the others, and sends can time out in the CRM | Limits per business; later, more than one gateway process |
+| The gateway is one process for every business | A crash or a restart interrupts all of them | More than one gateway process |
+| Delivery statuses from Meta are applied after Meta gets its answer | A database outage at that moment leaves old ticks on those messages; the messages themselves are safe | Store them first too |
 | Old scraping packages in the gateway (`cheerio`, `ruhend-scraper`, `mumaker`, `link-preview-js`) have known denial-of-service issues | They now only parse pages from fixed sites, or reduced content | Turn off or remove the entertainment commands that need them |
 | Public commands upload customer images to third-party hosts (existing behaviour) | Privacy | Confirm this is wanted on business numbers |
-| `zod` 3 in the MCP server has a memory advisory | It runs on the user's own computer with their own input | Move to `zod` 4.6.6 or later |
-| The Meta webhook answers before the message is stored | A database outage at that moment loses the message | Store first, as the bridge does |
 | A crash between storing a message and its follow-up work | That message gets no automation or AI reply | A stored queue |
 | Rate limits, circuit breaker and AI cancellation live in memory | With several CRM instances each counts alone | Shared storage before scaling out |
 | Viewers can read encrypted credentials through the database API (encrypted, not plain) | Needless exposure | Restrict those columns |
 | Agents can change campaign and broadcast status directly in the database | Could restart a campaign in their own workspace | Move to server routes, as done for `whatsapp_config` |
-| Updating a contact's tags through the public API can remove "Opted out" | Integrations can undo an opt-out | Protect the tag in the API |
 | A name that resolves differently between the check and the request (DNS rebinding) | Narrow way to reach an internal address | Pin the checked address |
 | An A/B send runs inside the web request | Large audiences can exceed the time limit; promoting again reaches whoever was left out | Move to the cron worker |
 | Deleting a user who owns an account is refused by the database | Needs manual cleanup | Add an account deletion feature |
@@ -183,6 +181,4 @@ Also check the settings: `MBOWAZAP_SECRET` and `AUTOMATION_CRON_SECRET` must be 
 1. Deploy the gateway fix soon: anyone who can message a paired number in public mode can trigger the freeze.
 2. Pair a real test phone by QR code and by eight-digit code, restart the gateway, and check that it reconnects and that media arrives.
 3. Decide which entertainment commands belong on business numbers, and turn the rest off.
-4. Store Meta webhook messages before answering.
-5. Add send limits per business on the gateway.
-6. Tell customers what changed: STOP now works on every connection, and a Jarvis campaign pauses when WhatsApp doesn't confirm a message. That recipient is marked as failed and is not messaged again.
+4. Tell customers what changed: STOP now works on every connection, and a Jarvis campaign pauses when WhatsApp doesn't confirm a message. That recipient is marked as failed and is not messaged again.

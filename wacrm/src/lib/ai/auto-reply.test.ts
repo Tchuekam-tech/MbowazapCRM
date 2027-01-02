@@ -3,6 +3,7 @@ import { AiError, type AiConfig } from './types'
 
 // Shared, hoisted mock state so the module mocks can close over it.
 const h = vi.hoisted(() => ({
+  dispatchConversationAssigned: vi.fn(),
   loadAiConfig: vi.fn(),
   buildConversationContext: vi.fn(),
   retrieveKnowledge: vi.fn(),
@@ -26,6 +27,11 @@ vi.mock('./context', () => ({ buildConversationContext: h.buildConversationConte
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./managed', () => ({ notifyQuotaExceeded: h.notifyQuotaExceeded }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+// The real one queries the automations table: with Supabase configured, as
+// in CI, the handoff tests waited on a network request.
+vi.mock('@/lib/automations/engine', () => ({
+  dispatchConversationAssigned: h.dispatchConversationAssigned,
+}))
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
@@ -364,6 +370,9 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+    expect(h.dispatchConversationAssigned).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1', agentId: 'agent-7' }),
+    )
   })
 })
 
