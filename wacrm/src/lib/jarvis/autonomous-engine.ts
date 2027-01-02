@@ -21,6 +21,7 @@ import { recomputeAccountLeadScores } from '@/lib/marketing/lead-scoring';
 import { createBufferClient } from '@/lib/marketing/buffer-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { mapWithConcurrency } from '@/lib/server/concurrency';
+import { DEFAULT_CURRENCY } from '@/lib/currency';
 import {
   analyzeAccountEcosystem,
   buildDeterministicObservations,
@@ -327,7 +328,6 @@ export function buildDeterministicProposals(
           pipelineId: snapshot.pipeline.defaultPipelineId,
           stageId: snapshot.pipeline.firstStageId,
           value: 0,
-          currency: 'USD',
         },
       });
     }
@@ -604,7 +604,6 @@ export async function executeJarvisAction(
         const stageId = String(action.payload?.stageId ?? '');
         const dealTitle = String(action.payload?.dealTitle ?? action.title).slice(0, 180);
         const value = Number(action.payload?.value ?? 0);
-        const currency = String(action.payload?.currency ?? 'USD');
 
         if (action.target_deal_id) {
           const updatePatch: Record<string, unknown> = {
@@ -649,6 +648,16 @@ export async function executeJarvisAction(
             .eq('pipeline_id', pipelineId)
             .maybeSingle();
           if (!stageRow) throw new Error('Target stage does not belong to pipeline');
+
+          let currency = String(action.payload?.currency ?? '');
+          if (!currency) {
+            const { data: account } = await db
+              .from('accounts')
+              .select('default_currency')
+              .eq('id', accountId)
+              .maybeSingle();
+            currency = account?.default_currency || DEFAULT_CURRENCY;
+          }
 
           const { data: created, error } = await db
             .from('deals')

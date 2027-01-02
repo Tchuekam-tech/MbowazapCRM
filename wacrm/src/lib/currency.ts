@@ -39,6 +39,7 @@ export const CURRENCIES: CurrencyOption[] = [
   { code: "CNY", label: "Chinese Yuan", symbol: "¥" },
   { code: "AED", label: "UAE Dirham", symbol: "د.إ" },
   { code: "ZAR", label: "South African Rand", symbol: "R" },
+  { code: "XAF", label: "Central African CFA Franc", symbol: "FCFA" },
   { code: "NGN", label: "Nigerian Naira", symbol: "₦" },
   { code: "SGD", label: "Singapore Dollar", symbol: "S$" },
   { code: "MXN", label: "Mexican Peso", symbol: "$" },
@@ -91,7 +92,9 @@ export function formatCurrencyShort(
 ): string {
   const code = currency || DEFAULT_CURRENCY;
   const symbol = CURRENCIES.find((c) => c.code === code)?.symbol ?? `${code} `;
-  return `${symbol}${formatCompactNumber(value)}`;
+  // Word-like symbols need a gap: "FCFA 25.0k", not "FCFA25.0k".
+  const gap = /[A-Za-z]{2}$/.test(symbol) ? " " : "";
+  return `${symbol}${gap}${formatCompactNumber(value)}`;
 }
 
 /**

@@ -186,10 +186,8 @@ published because the code does not support them or they could not be checked:
 
 Found while building the page, outside its scope, not changed:
 
-- The currency picker has no XAF/FCFA (`src/lib/currency.ts`), so the screens
-  show US dollars. Adding it and re-capturing would suit the market better.
-- The flow builder canvas has zero height, so a flow's nodes do not show. The
-  route sits in a wrapper without a height in the dashboard shell.
+- The screens still show US dollars. FCFA (XAF) can now be picked, so
+  re-capturing them would suit the market better.
 - The French screens show some English ("LEAD SCORE", "AI Analyze", "Next:",
   note dates), and much of Jarvis and Marketing Studio is untranslated.
 - `237653683174`, which may be a real number, is used as an example in

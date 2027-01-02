@@ -47,6 +47,15 @@ describe("formatCurrency", () => {
   });
 });
 
+describe("CURRENCIES", () => {
+  it("offers the CFA franc the plans are priced in", () => {
+    expect(CURRENCIES.map((c) => c.code)).toContain("XAF");
+    const out = formatCurrency(25_000, "XAF");
+    expect(out).toContain("FCFA");
+    expect(out).toContain("25,000");
+  });
+});
+
 describe("formatCurrencyShort", () => {
   it("abbreviates millions and thousands with the currency symbol", () => {
     expect(formatCurrencyShort(2_500_000, "USD")).toBe("$2.5M");
@@ -57,6 +66,11 @@ describe("formatCurrencyShort", () => {
   it("uses the matching symbol for non-USD currencies", () => {
     expect(formatCurrencyShort(1_000, "EUR")).toBe("€1.0k");
     expect(formatCurrencyShort(1_000, "INR")).toBe("₹1.0k");
+  });
+
+  it("separates word-like symbols from the amount", () => {
+    expect(formatCurrencyShort(25_000, "XAF")).toBe("FCFA 25.0k");
+    expect(formatCurrencyShort(1_000, "ZAR")).toBe("R1.0k");
   });
 
   it("falls back to the code prefix for unknown currencies (no throw)", () => {

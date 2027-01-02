@@ -26,6 +26,10 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   const t = useTranslations("DashboardShell");
   const { hideMobileDock } = useMobileChrome();
   const isInboxRoute = pathname.startsWith("/inbox");
+  // The flow editor (/flows/<id>, not its /runs page) sizes itself to the
+  // space it is given. In the padded, auto-height wrapper it collapses to 0.
+  const isFlowEditorRoute = /^\/flows\/[^/]+\/?$/.test(pathname);
+  const fillsViewport = isInboxRoute || isFlowEditorRoute;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -68,7 +72,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         <main
           className={cn(
             "flex-1",
-            isInboxRoute
+            fillsViewport
               ? "flex min-h-0 flex-col overflow-hidden p-0"
               : "overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7",
             !isInboxRoute && !hideMobileDock && "pb-mobile-dock",
@@ -78,6 +82,11 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
             <>
               <AccountAccessAlert />
               {children}
+            </>
+          ) : isFlowEditorRoute ? (
+            <>
+              <AccountAccessAlert />
+              <div className="min-h-0 flex-1">{children}</div>
             </>
           ) : (
             <div className="mx-auto w-full max-w-[1380px]">

@@ -79,3 +79,27 @@ describe('executeJarvisAction: send_whatsapp_followup', () => {
     expect(done).toMatchObject({ status: 'failed', error_message: 'Skipped: contact has opted out' });
   });
 });
+
+describe('executeJarvisAction: create_or_advance_deal', () => {
+  it("creates the deal in the account's own currency", async () => {
+    const db = new FakeDb();
+    db.seed('accounts', [{ id: 'a1', owner_user_id: 'u1', default_currency: 'XAF' }]);
+    db.seed('jarvis_actions', [{ id: 'act3', account_id: 'a1' }]);
+    db.seed('pipelines', [{ id: 'p1', account_id: 'a1' }]);
+    db.seed('pipeline_stages', [{ id: 's1', pipeline_id: 'p1' }]);
+    const done = await executeJarvisAction(
+      db.client(),
+      'a1',
+      {
+        id: 'act3',
+        action_type: 'create_or_advance_deal',
+        title: 'New deal',
+        target_contact_id: 'c1',
+        payload: { pipelineId: 'p1', stageId: 's1', value: 25000 },
+      } as unknown as JarvisActionRecord,
+      'u1'
+    );
+    expect(done.status).toBe('executed');
+    expect(db.rows('deals')).toMatchObject([{ currency: 'XAF', value: 25000 }]);
+  });
+});
