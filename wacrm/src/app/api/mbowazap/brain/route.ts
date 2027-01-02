@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
+import { canUseDavila } from '@/lib/mbowazap/davila';
 import { createMbowazapClient } from '@/lib/mbowazap/client';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ export async function PUT(req: NextRequest) {
 
     const { data: config, error: configError } = await ctx.supabase
       .from('whatsapp_config')
-      .select('id, mbowazap_session, mbowazap_state')
+      .select('id, mbowazap_session, mbowazap_state, mbowazap_brain')
       .eq('account_id', ctx.accountId)
       .maybeSingle();
 
@@ -28,6 +29,16 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json(
         { ok: false, error: 'Database error reading configuration' },
         { status: 500 }
+      );
+    }
+
+    if (
+      brain === 'tchuekbot' &&
+      !canUseDavila(ctx.accountId, config?.mbowazap_brain)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: 'Davila is not available for this account' },
+        { status: 403 }
       );
     }
 

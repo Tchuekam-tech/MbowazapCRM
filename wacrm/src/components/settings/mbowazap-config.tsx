@@ -16,6 +16,7 @@
 // back to state 1, whatever the server last recorded.
 // ============================================================
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -79,6 +80,7 @@ interface StatusResponse {
   rawPhone?: string | null;
   displayName: string | null;
   brain: 'tchuekbot' | 'wacrm';
+  davilaAvailable?: boolean;
   connectedAt: string | null;
   lastSeenAt: string | null;
   pairing?: {
@@ -669,34 +671,44 @@ export function MboWazapConfig() {
               <div className="mb-3">
                 <h3 className="text-sm font-semibold text-foreground">AI Automation Driver</h3>
                 <p className="text-xs text-muted-foreground">
-                  Choose whether customer replies are handled by Davila AI on the bot or WACRM Flows.
+                  {statusData?.davilaAvailable
+                    ? 'Choose whether customer replies are handled by Davila AI on the bot or WACRM Flows.'
+                    : 'Replies use your own business setup. Turn on auto-reply and describe your business under AI Agents.'}
                 </p>
               </div>
 
+              {!statusData?.davilaAvailable && (
+                <Link href="/agents" className="mb-3 inline-block text-xs font-medium text-primary underline">
+                  Set up AI Agents
+                </Link>
+              )}
+
               <div className="grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={!canEdit || switchingBrain}
-                  onClick={() => handleSwitchBrain('tchuekbot')}
-                  className={`flex flex-col rounded-lg border p-3.5 text-left transition-all ${
-                    statusData?.brain === 'tchuekbot'
-                      ? 'border-primary bg-primary/5 shadow-sm'
-                      : 'border-border bg-card hover:bg-muted/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 font-medium text-sm text-foreground">
-                      <Bot className="size-4 text-primary" />
-                      TchuekBot (Davila AI)
-                    </span>
-                    {statusData?.brain === 'tchuekbot' && (
-                      <CheckCircle2 className="size-4 text-primary" />
-                    )}
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                    Davila qualifies leads, handles objections, shares product catalog/Tally forms, and marks deals won automatically.
-                  </p>
-                </button>
+                {statusData?.davilaAvailable && (
+                  <button
+                    type="button"
+                    disabled={!canEdit || switchingBrain}
+                    onClick={() => handleSwitchBrain('tchuekbot')}
+                    className={`flex flex-col rounded-lg border p-3.5 text-left transition-all ${
+                      statusData?.brain === 'tchuekbot'
+                        ? 'border-primary bg-primary/5 shadow-sm'
+                        : 'border-border bg-card hover:bg-muted/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 font-medium text-sm text-foreground">
+                        <Bot className="size-4 text-primary" />
+                        TchuekBot (Davila AI)
+                      </span>
+                      {statusData?.brain === 'tchuekbot' && (
+                        <CheckCircle2 className="size-4 text-primary" />
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
+                      Davila qualifies leads, handles objections, shares product catalog/Tally forms, and marks deals won automatically.
+                    </p>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -718,7 +730,7 @@ export function MboWazapConfig() {
                     )}
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                    Davila remains quiet; WACRM custom Flows and the internal AI assistant handle inbound messages.
+                    Your custom Flows and AI assistant handle inbound messages.
                   </p>
                 </button>
               </div>

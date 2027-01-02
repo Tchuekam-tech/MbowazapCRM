@@ -1860,6 +1860,8 @@
       "saveSuccess": "Moneda predeterminada actualizada"
     },
     "aiConfig": {
+      "aiIncluded": "La IA está incluida en tu plan. No necesitas ninguna clave.",
+      "useOwnKey": "Usar mi propia clave",
       "title": "Configuración del agente",
       "description": "Usa tu propia clave de OpenAI, Anthropic o Google Gemini. wacrm llama al proveedor directamente con tu clave: sin cargos de IA por usuario, y tus datos siguen siendo tuyos. Esto impulsa las respuestas redactadas con IA en la bandeja de entrada, el bot de respuesta automática y el Playground.",
       "adminOnlyConfig": "Solo los administradores y propietarios pueden cambiar la configuración de IA.",

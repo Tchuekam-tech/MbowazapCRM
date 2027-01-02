@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { readMbowazapEnv } from '@/lib/mbowazap/env';
+import { canUseDavila, effectiveBrain } from '@/lib/mbowazap/davila';
 import { createMbowazapClient } from '@/lib/mbowazap/client';
 
 export const dynamic = 'force-dynamic';
@@ -59,6 +60,15 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const brain = effectiveBrain(ctx.accountId, config.mbowazap_brain);
+    if (config.mbowazap_brain === 'tchuekbot' && brain === 'wacrm') {
+      // Keep the stored row (read by the inbox banner) in step.
+      await ctx.supabase
+        .from('whatsapp_config')
+        .update({ mbowazap_brain: brain })
+        .eq('account_id', ctx.accountId);
+    }
+
     const rawState = config.mbowazap_state ?? 'disconnected';
     let normalizedStatus: NormalizedMbowazapStatus = 'disconnected';
     let failureReason: string | null = null;
@@ -71,7 +81,7 @@ export async function GET(req: NextRequest) {
         try {
           const client = createMbowazapClient(envResult.env);
           liveTelemetry = await client.getSession(config.mbowazap_session);
-          const expectedDavila = config.mbowazap_brain !== 'wacrm';
+          const expectedDavila = brain === 'tchuekbot';
           if (
             typeof liveTelemetry?.davila === 'boolean' &&
             liveTelemetry.davila !== expectedDavila
@@ -153,7 +163,8 @@ export async function GET(req: NextRequest) {
       phone: formatPhone(config.mbowazap_session),
       rawPhone: config.mbowazap_session,
       displayName: config.mbowazap_display_name ?? null,
-      brain: config.mbowazap_brain === 'wacrm' ? 'wacrm' : 'tchuekbot',
+      brain,
+      davilaAvailable: canUseDavila(ctx.accountId, config.mbowazap_brain),
       connectedAt: config.connected_at ?? null,
       lastSeenAt: config.mbowazap_last_event_at ?? null,
       pairing:

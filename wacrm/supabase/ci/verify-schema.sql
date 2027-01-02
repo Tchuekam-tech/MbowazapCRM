@@ -261,6 +261,14 @@ BEGIN
     RAISE EXCEPTION 'atomic save functions missing or mis-privileged — migration 061 did not apply';
   END IF;
 
+  -- 062. Only the server may spend from an account's AI allowance.
+  IF to_regprocedure('public.claim_managed_ai_call(uuid,integer)') IS NULL
+     OR has_function_privilege('authenticated', 'public.claim_managed_ai_call(uuid,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.claim_managed_ai_call(uuid,integer)', 'EXECUTE')
+     OR has_table_privilege('authenticated', 'public.ai_managed_usage', 'UPDATE') THEN
+    RAISE EXCEPTION 'managed AI quota missing or mis-privileged — migration 062 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
