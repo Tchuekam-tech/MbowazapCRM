@@ -1,0 +1,88 @@
+/*
+ * The marketing page keeps its own light palette. It does not follow the
+ * app's light/dark preference or accent theme.
+ */
+html:root:has([data-landing]) {
+  color-scheme: light;
+  background: #f4f4f2;
+}
+
+html:root:has([data-landing]) body {
+  background: #f4f4f2;
+  color: #0b0d10;
+}
+
+[data-landing] {
+  --lp-canvas: #f4f4f2;
+  --lp-surface: #ffffff;
+  --lp-ink: #0b0d10;
+  --lp-muted: #545963;
+  /* Large headline text only: too light for small copy. */
+  --lp-faint: #7c8089;
+  --lp-line: rgb(11 13 16 / 0.1);
+  --lp-accent: #0a62e0;
+  --lp-accent-strong: #0850b8;
+  --lp-stage: #0b52c6;
+}
+
+[data-landing] section[id] {
+  scroll-margin-top: 4rem;
+}
+
+[data-landing] .lp-display {
+  font-family: var(--font-display), var(--font-inter), system-ui, sans-serif;
+}
+
+[data-landing] :focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 3px;
+}
+
+[data-landing] [data-tone='dark'] :focus-visible {
+  outline-color: #9cc2ff;
+}
+
+[data-landing] ::selection {
+  background: rgb(10 98 224 / 0.22);
+}
+
+[data-landing] summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Korean wraps between words, not between syllables. */
+html:lang(ko) [data-landing] {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Scroll reveal. Only content that starts below the fold is hidden (reveal.tsx). */
+[data-reveal='pending'] {
+  opacity: 0;
+  transform: translateY(1rem);
+}
+
+[data-reveal='shown'] {
+  transition:
+    opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Printing must not leave not-yet-scrolled content blank. */
+@media print {
+  [data-reveal='pending'] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+[data-landing] [role='tabpanel'] > div {
+  animation: lp-fade 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lp-fade {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
