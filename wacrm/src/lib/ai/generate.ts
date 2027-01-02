@@ -9,6 +9,7 @@ import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
 import { generateAnthropic } from './providers/anthropic'
 import { generateGemini } from './providers/gemini'
+import { claimManagedCall } from './managed'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -32,6 +33,10 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     systemPrompt,
     messages,
     timeoutMs,
+  }
+
+  if (config.managed) {
+    await claimManagedCall(config.managed.accountId, config.managed.monthlyLimit)
   }
 
   let result: { text: string; usage: AiUsage | null }

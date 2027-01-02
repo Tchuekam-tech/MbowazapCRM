@@ -7,6 +7,7 @@ import {
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { loadEnvGeminiConfig } from '@/lib/ai/config'
+import { managedMonthlyLimit } from '@/lib/ai/managed'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { embedTexts } from '@/lib/ai/embeddings'
 import { AiError, type AiProvider } from '@/lib/ai/types'
@@ -44,7 +45,9 @@ export async function GET() {
       )
     }
 
+    const managed = managedMonthlyLimit() !== null
     if (!data) {
+      if (managed) return NextResponse.json({ configured: false, managed })
       const envConfig = loadEnvGeminiConfig()
       if (!envConfig) return NextResponse.json({ configured: false })
       return NextResponse.json({
@@ -65,6 +68,7 @@ export async function GET() {
     const { api_key, embeddings_api_key, ...safe } = data
     return NextResponse.json({
       configured: true,
+      managed,
       has_key: !!api_key,
       has_embeddings_key: !!embeddings_api_key,
       ...safe,
@@ -93,7 +97,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') return bad('Invalid request body')
 
-    const provider = body.provider as AiProvider
+    let provider = body.provider as AiProvider
     if (
       provider !== 'openai' &&
       provider !== 'anthropic' &&
@@ -101,7 +105,7 @@ export async function POST(request: Request) {
     ) {
       return bad('provider must be "openai", "anthropic", or "gemini"')
     }
-    const model = typeof body.model === 'string' ? body.model.trim() : ''
+    let model = typeof body.model === 'string' ? body.model.trim() : ''
     if (!model) return bad('model is required')
 
     const systemPrompt =
@@ -152,8 +156,19 @@ export async function POST(request: Request) {
       .eq('account_id', accountId)
       .maybeSingle()
 
-    let apiKeyPlain: string
-    if (rawKey) {
+    // No key of their own: run on the platform's, on its provider and model.
+    const platform = loadEnvGeminiConfig()
+    const included =
+      !rawKey && !existing?.api_key && managedMonthlyLimit() !== null
+    if (included && platform) {
+      provider = platform.provider
+      model = platform.model
+    }
+
+    let apiKeyPlain = ''
+    if (included) {
+      // Nothing to validate or store.
+    } else if (rawKey) {
       apiKeyPlain = rawKey
     } else if (existing?.api_key) {
       try {
@@ -177,10 +192,11 @@ export async function POST(request: Request) {
     // edits the system prompt on an existing, already-validated config
     // skips the call — no wasted token/latency on the account's key.
     const credentialsChanged =
-      !existing ||
-      rawKey !== '' ||
-      provider !== existing.provider ||
-      model !== existing.model
+      !included &&
+      (!existing ||
+        rawKey !== '' ||
+        provider !== existing.provider ||
+        model !== existing.model)
 
     if (credentialsChanged) {
       try {
@@ -258,7 +274,8 @@ export async function POST(request: Request) {
       const { error: insErr } = await supabase.from('ai_configs').insert({
         account_id: accountId,
         created_by: userId,
-        api_key: encryptedKey, // guaranteed non-null: rawKey required when no existing row
+        // Empty means "use the platform's key".
+        api_key: included ? '' : encryptedKey,
         ...shared,
       })
       if (insErr) {

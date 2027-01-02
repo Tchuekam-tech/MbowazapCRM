@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { AI_PROVIDER_DEFAULT_MODEL } from './defaults'
+import { managedMonthlyLimit } from './managed'
 import type { AiConfig, AiProvider } from './types'
 
 interface AiConfigRow {
@@ -67,7 +68,15 @@ export async function loadAiConfig(
     .maybeSingle()
 
   if (error) throw error
-  if (!data) return loadEnvGeminiConfig()
+  const monthlyLimit = managedMonthlyLimit()
+  const platform = loadEnvGeminiConfig()
+  const managed = monthlyLimit ? { accountId, monthlyLimit } : undefined
+  if (!data) {
+    if (!platform || !managed) return platform
+    // A business that hasn't set up its assistant gets no auto-replies,
+    // and never the platform's own prompt.
+    return { ...platform, systemPrompt: null, autoReplyEnabled: false, managed }
+  }
 
   const row = data as AiConfigRow
   // The Playground passes requireActive:false so an admin can test the
@@ -76,7 +85,9 @@ export async function loadAiConfig(
   // Defensive: the column is NOT NULL, but a partial write / manual DB
   // edit could leave it empty. Treat a missing key as "not configured"
   // rather than letting decrypt() throw on null.
-  if (!row.api_key) return null
+  // An empty key means "use the platform's", when that is offered.
+  const included = !row.api_key && managed && platform ? platform : null
+  if (!row.api_key && !included) return null
 
   // The embeddings key is optional and independent of the chat key —
   // a corrupt/undecryptable one should downgrade to lexical KB, not
@@ -96,9 +107,10 @@ export async function loadAiConfig(
   }
 
   return {
-    provider: row.provider,
-    model: row.model,
-    apiKey: decrypt(row.api_key),
+    provider: included ? included.provider : row.provider,
+    model: included ? included.model : row.model,
+    apiKey: included ? included.apiKey : decrypt(row.api_key),
+    ...(included ? { managed } : {}),
     systemPrompt: row.system_prompt,
     isActive: row.is_active,
     autoReplyEnabled: row.auto_reply_enabled,

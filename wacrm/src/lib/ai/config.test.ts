@@ -14,6 +14,7 @@ const ENV_KEYS = [
   'GEMINI_MODEL',
   'AI_SYSTEM_PROMPT',
   'AI_AUTO_REPLY_ENABLED',
+  'AI_MANAGED_MONTHLY_LIMIT',
 ] as const
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {}
@@ -86,5 +87,49 @@ describe('loadAiConfig requireActive', () => {
     expect(config!.apiKey).toBe('AQ.key-1,AQ.key-2')
     expect(config!.isActive).toBe(true)
     expect(config!.autoReplyEnabled).toBe(true)
+  })
+})
+
+describe('loadAiConfig with the platform key', () => {
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = 'platform-key'
+    process.env.AI_SYSTEM_PROMPT = 'owner only'
+    process.env.AI_AUTO_REPLY_ENABLED = 'true'
+    process.env.AI_MANAGED_MONTHLY_LIMIT = '100'
+  })
+  const managed = { accountId: 'acct', monthlyLimit: 100 }
+
+  it('serves an account without a key, keeping its own settings', async () => {
+    const config = await loadAiConfig(
+      dbReturning({ ...ROW, api_key: '', system_prompt: 'my shop', is_active: true }),
+      'acct',
+    )
+    expect(config).toMatchObject({
+      provider: 'gemini',
+      apiKey: 'platform-key',
+      systemPrompt: 'my shop',
+      managed,
+    })
+  })
+
+  it('does not auto-reply or borrow the owner prompt before setup', async () => {
+    const config = await loadAiConfig(dbReturning(null), 'acct')
+    expect(config).toMatchObject({
+      systemPrompt: null,
+      autoReplyEnabled: false,
+      managed,
+    })
+  })
+
+  it('leaves an account on its own key uncounted', async () => {
+    const config = await loadAiConfig(dbReturning({ ...ROW, is_active: true }), 'acct')
+    expect(config?.apiKey).toBe('plain:enc-key')
+    expect(config?.managed).toBeUndefined()
+  })
+
+  it('is off for a keyless row once the offer is withdrawn', async () => {
+    delete process.env.AI_MANAGED_MONTHLY_LIMIT
+    const row = { ...ROW, api_key: '', is_active: true }
+    expect(await loadAiConfig(dbReturning(row), 'acct')).toBeNull()
   })
 })
