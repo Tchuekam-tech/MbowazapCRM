@@ -8,6 +8,7 @@ import { syncStaleBufferIntegrations } from '@/lib/marketing/buffer-sync';
 import { processScheduledJarvisCycles } from '@/lib/jarvis/autonomous-engine';
 import { processActiveJarvisCampaigns } from '@/lib/jarvis/campaign-engine';
 import { syncStaleWebsiteSources } from '@/lib/jarvis/knowledge-ingestor';
+import { retireRevokedDavila } from '@/lib/mbowazap/davila-sync';
 import { processDueScheduledBroadcasts } from '@/lib/whatsapp/broadcast-scheduler';
 
 export const dynamic = 'force-dynamic';
@@ -54,6 +55,7 @@ export async function GET(request: Request) {
     jarvisCampaigns,
     websiteKbSync,
     scheduledBroadcasts,
+    davilaRetired,
   ] = await Promise.all([
     runAutomationsCron(request)
       .then((r) => r.json())
@@ -82,6 +84,9 @@ export async function GET(request: Request) {
     processDueScheduledBroadcasts(adminDb, 3).catch((err) => ({
       error: err instanceof Error ? err.message : String(err),
     })),
+    retireRevokedDavila(adminDb).catch((err) => ({
+      error: err instanceof Error ? err.message : String(err),
+    })),
   ]);
 
   return NextResponse.json({
@@ -95,5 +100,6 @@ export async function GET(request: Request) {
     jarvisCampaigns,
     websiteKbSync,
     scheduledBroadcasts,
+    davilaRetired,
   });
 }

@@ -8,7 +8,8 @@ vi.mock('./admin-client', () => ({ supabaseAdmin: () => ({ rpc }) }))
 vi.mock('./providers/gemini', () => ({ generateGemini }))
 
 import { generateReply } from './generate'
-import { managedMonthlyLimit } from './managed'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { managedMonthlyLimit, notifyQuotaExceeded } from './managed'
 import type { AiConfig } from './types'
 
 const config: AiConfig = {
@@ -65,5 +66,41 @@ describe('managed AI allowance', () => {
   it('never counts an account on its own key', async () => {
     await generateReply({ ...args, config: { ...config, managed: undefined } })
     expect(rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('notifyQuotaExceeded', () => {
+  function fakeDb(already: unknown[]) {
+    const insert = vi.fn(async () => ({ error: null }))
+    const db = {
+      from: (table: string) => {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          gte: () => chain,
+          limit: async () => ({ data: already, error: null }),
+          in: async () => ({ data: [{ user_id: 'u1' }, { user_id: 'u2' }], error: null }),
+          insert: table === 'notifications' ? insert : undefined,
+        }
+        return chain
+      },
+    }
+    return { db: db as unknown as SupabaseClient, insert }
+  }
+  const args = { accountId: 'acct', conversationId: 'c', contactId: 'p' }
+
+  it('tells every owner and admin', async () => {
+    const { db, insert } = fakeDb([])
+    await notifyQuotaExceeded(db, args)
+    expect(insert).toHaveBeenCalledWith([
+      expect.objectContaining({ user_id: 'u1', conversation_id: 'c' }),
+      expect.objectContaining({ user_id: 'u2', conversation_id: 'c' }),
+    ])
+  })
+
+  it('stays quiet once it has told them this month', async () => {
+    const { db, insert } = fakeDb([{ id: 'n' }])
+    await notifyQuotaExceeded(db, args)
+    expect(insert).not.toHaveBeenCalled()
   })
 })

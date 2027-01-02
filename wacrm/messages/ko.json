@@ -1861,6 +1861,7 @@
     },
     "aiConfig": {
       "aiIncluded": "AI가 요금제에 포함되어 있습니다. 키가 필요 없습니다.",
+      "aiUsage": "이번 달 AI 호출 {limit}회 중 {used}회 사용했습니다.",
       "useOwnKey": "내 키 사용",
       "title": "에이전트 설정",
       "description": "직접 발급받은 OpenAI, Anthropic 또는 Google Gemini 키를 사용하세요. wacrm은 회원님의 키로 공급자에 직접 요청하므로 좌석당 AI 비용이 없고 데이터도 온전히 회원님의 것입니다. 인박스의 AI 답장 초안, 자동 응답 봇, 플레이그라운드에 사용됩니다.",

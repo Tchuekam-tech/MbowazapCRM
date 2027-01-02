@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { AI_PROVIDER_DEFAULT_MODEL } from './defaults'
+import { isPlatformOwnerAccount } from '@/lib/mbowazap/davila'
 import { managedMonthlyLimit } from './managed'
 import type { AiConfig, AiProvider } from './types'
 
@@ -21,10 +22,10 @@ const CONFIG_COLUMNS =
 
 /**
  * Build a fallback Gemini `AiConfig` from environment variables
- * (`GEMINI_API_KEY` / `GEMINI_API_KEY_2`) when an account has no row in
- * `ai_configs` yet. Returns `null` when no Gemini env key is set.
+ * (`GEMINI_API_KEY` / `GEMINI_API_KEY_2`). Use `platformConfigFor` to
+ * decide whether an account may have it. Returns `null` when no Gemini env key is set.
  */
-export function loadEnvGeminiConfig(): AiConfig | null {
+function loadEnvGeminiConfig(): AiConfig | null {
   const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
     .map((v) => v?.trim() ?? '')
     .filter(Boolean)
@@ -42,6 +43,29 @@ export function loadEnvGeminiConfig(): AiConfig | null {
     handoffAgentId: null,
     embeddingsApiKey: null,
   }
+}
+
+/**
+ * The platform's key as this account may use it, or null when it may not.
+ * With a monthly limit set, every account gets it, counted. Without one, only
+ * the platform owner's own accounts (`MBOWAZAP_DAVILA_ACCOUNT_IDS`) do: an
+ * unset or mistyped limit must never hand the key out uncapped.
+ */
+export function platformConfigFor(accountId: string): AiConfig | null {
+  const platform = loadEnvGeminiConfig()
+  if (!platform) return null
+  const monthlyLimit = managedMonthlyLimit()
+  if (monthlyLimit !== null) {
+    // A business that hasn't set up its assistant gets no auto-replies,
+    // and never the platform's own prompt.
+    return {
+      ...platform,
+      systemPrompt: null,
+      autoReplyEnabled: false,
+      managed: { accountId, monthlyLimit },
+    }
+  }
+  return isPlatformOwnerAccount(accountId) ? platform : null
 }
 
 /**
@@ -68,25 +92,15 @@ export async function loadAiConfig(
     .maybeSingle()
 
   if (error) throw error
-  const monthlyLimit = managedMonthlyLimit()
-  const platform = loadEnvGeminiConfig()
-  const managed = monthlyLimit ? { accountId, monthlyLimit } : undefined
-  if (!data) {
-    if (!platform || !managed) return platform
-    // A business that hasn't set up its assistant gets no auto-replies,
-    // and never the platform's own prompt.
-    return { ...platform, systemPrompt: null, autoReplyEnabled: false, managed }
-  }
+  if (!data) return platformConfigFor(accountId)
 
   const row = data as AiConfigRow
   // The Playground passes requireActive:false so an admin can test the
   // agent before flipping the master switch on.
   if (requireActive && !row.is_active) return null
-  // Defensive: the column is NOT NULL, but a partial write / manual DB
-  // edit could leave it empty. Treat a missing key as "not configured"
-  // rather than letting decrypt() throw on null.
-  // An empty key means "use the platform's", when that is offered.
-  const included = !row.api_key && managed && platform ? platform : null
+  // An empty key means "use the platform's". When that isn't available to
+  // the account, it is "not configured" rather than a decrypt() error.
+  const included = row.api_key ? null : platformConfigFor(accountId)
   if (!row.api_key && !included) return null
 
   // The embeddings key is optional and independent of the chat key —
@@ -110,7 +124,7 @@ export async function loadAiConfig(
     provider: included ? included.provider : row.provider,
     model: included ? included.model : row.model,
     apiKey: included ? included.apiKey : decrypt(row.api_key),
-    ...(included ? { managed } : {}),
+    ...(included?.managed ? { managed: included.managed } : {}),
     systemPrompt: row.system_prompt,
     isActive: row.is_active,
     autoReplyEnabled: row.auto_reply_enabled,

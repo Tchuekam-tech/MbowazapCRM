@@ -28,7 +28,8 @@ import {
 } from './typing-simulator'
 import { loadCompanyProfilePromptContext } from '@/lib/jarvis/knowledge-ingestor'
 import { loadTransport, type WhatsAppTransport } from '@/lib/whatsapp/transport'
-import type { AiUsage } from './types'
+import { notifyQuotaExceeded } from './managed'
+import { AiError, type AiUsage } from './types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -268,6 +269,18 @@ export async function dispatchInboundToAiReply(
         return
       }
       console.warn('[ai auto-reply] generation error:', err)
+      if (err instanceof AiError && err.code === 'quota_exceeded') {
+        // Nobody will answer this customer unless a person does. Auto-reply
+        // stays on for the thread, so it resumes with next month's allowance.
+        await notifyQuotaExceeded(db, { accountId, conversationId, contactId })
+        if (config.handoffAgentId) {
+          await db
+            .from('conversations')
+            .update({ assigned_agent_id: config.handoffAgentId })
+            .eq('id', conversationId)
+            .is('assigned_agent_id', null)
+        }
+      }
       return
     } finally {
       unregisterInFlightAi(conversationId, inFlight)

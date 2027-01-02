@@ -21,8 +21,8 @@ MboWazapCRM consists of two separate runtime services:
 - `NEXT_PUBLIC_APP_LOCALE` — Default locale (`en`, `es`, `ko`, or `pt`)
 - `MBOWAZAP_SECRET` — Shared HMAC secret (must match `mbowazap-bot`)
 - `MBOWAZAP_BOT_URL` — Private Railway internal URL for the bot (`http://mbowazap-bot.railway.internal:8080`)
-- `GEMINI_API_KEY` and `AI_MANAGED_MONTHLY_LIMIT` — Offer your AI key to businesses without one, capped at this many AI calls per business per month. Apply migration `062_managed_ai_quota.sql` first
-- `MBOWAZAP_DAVILA_ACCOUNT_IDS` — Account ids (comma separated) allowed to use Davila, which sells the platform owner's own packs. Other accounts reply with their own CRM AI
+- `GEMINI_API_KEY` and `AI_MANAGED_MONTHLY_LIMIT` — Offer your AI key to businesses without one, capped at this many AI calls per business per month. Use a plain whole number such as `500`; empty or anything else means not offered, and only the accounts in `MBOWAZAP_DAVILA_ACCOUNT_IDS` use your key. There is no overall cap across businesses. Apply migration `062_managed_ai_quota.sql` first
+- `MBOWAZAP_DAVILA_ACCOUNT_IDS` — Account ids (comma separated) allowed to use Davila, which sells the platform owner's own packs. Other accounts reply with their own CRM AI. With `AUTOMATION_CRON_SECRET` set, Davila is switched off on the bot within about a minute of an account leaving the list
 
 ### `mbowazap-bot` (TchuekBot Baileys Gateway)
 - `PORT=8080`
@@ -45,6 +45,12 @@ Apply the latest migrations in Supabase SQL Editor:
 - `wacrm/supabase/migrations/054_jarvis_outreach_campaigns.sql` (adds `jarvis_campaigns` and `jarvis_campaign_recipients` tables — also in `wacrm/supabase/APPLY_TO_PRODUCTION_054.sql`)
 - `wacrm/supabase/migrations/055_section2_templates_broadcasts_rpc.sql` (switches `message_templates` uniqueness to `(account_id, name, language)`, adds scheduled broadcast sweep index, and adds `get_response_time_summary_fast` RPC — also in `wacrm/supabase/APPLY_TO_PRODUCTION_055.sql`)
 - `wacrm/supabase/migrations/056_security_advisor_hardening.sql` (pins `search_path` on helper/trigger functions and revokes `PUBLIC`/`anon`/`authenticated` EXECUTE on internal `SECURITY DEFINER` RPCs)
+- `wacrm/supabase/migrations/057_video_studio_buffer.sql` (adds Video Studio publishing and performance tracking)
+- `wacrm/supabase/migrations/058_production_security_and_integrity.sql` (hardens profiles, account ownership, invitations and tenant isolation)
+- `wacrm/supabase/migrations/059_production_access_hardening.sql` (adds explicit table grants and tightens storage and profile access)
+- `wacrm/supabase/migrations/060_broadcast_delivery_lease.sql` (stops a broadcast being resumed while it is still sending)
+- `wacrm/supabase/migrations/061_atomic_graph_saves.sql` (saves automations and flows in one transaction)
+- `wacrm/supabase/migrations/062_managed_ai_quota.sql` (adds the monthly allowance for businesses on your AI key)
 
 ## 3. Always-Up & Ultra-Fast Server Hardening
 

@@ -1861,6 +1861,7 @@
     },
     "aiConfig": {
       "aiIncluded": "L'IA est incluse dans votre abonnement. Aucune clé nécessaire.",
+      "aiUsage": "{used} appels IA sur {limit} utilisés ce mois-ci.",
       "useOwnKey": "Utiliser ma propre clé",
       "title": "Configuration de l’agent",
       "description": "Utilisez votre propre clé OpenAI, Anthropic ou Google Gemini. wacrm appelle directement le fournisseur avec votre clé — aucun frais d’IA par utilisateur, et vos données restent les vôtres. Cela alimente les réponses rédigées par l’IA dans la boîte de réception, le bot de réponse automatique et le Playground.",

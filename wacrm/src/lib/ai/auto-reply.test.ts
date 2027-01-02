@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { AiConfig } from './types'
+import { AiError, type AiConfig } from './types'
 
 // Shared, hoisted mock state so the module mocks can close over it.
 const h = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   buildConversationContext: vi.fn(),
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
+  notifyQuotaExceeded: vi.fn(),
   engineSendText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
+vi.mock('./managed', () => ({ notifyQuotaExceeded: h.notifyQuotaExceeded }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
@@ -58,7 +60,12 @@ vi.mock('./admin-client', () => ({
         }),
         update: (payload: Record<string, unknown>) => {
           h.state.updatePayload = payload
-          return { eq: () => Promise.resolve({ error: null }) }
+          return {
+            eq: () =>
+              Object.assign(Promise.resolve({ error: null }), {
+                is: () => Promise.resolve({ error: null }),
+              }),
+          }
         },
       }
     },
@@ -105,6 +112,7 @@ beforeEach(() => {
   h.state.claim = true
   h.state.updatePayload = null
   h.state.rpcCalls = []
+  h.notifyQuotaExceeded.mockReset()
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -354,5 +362,29 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+  })
+})
+
+describe('dispatchInboundToAiReply — allowance used up', () => {
+  it('alerts the team and routes the customer to a person, leaving AI on', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ handoffAgentId: 'agent-7' }))
+    h.generateReply.mockRejectedValue(
+      new AiError('used up', { code: 'quota_exceeded', status: 429 }),
+    )
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.notifyQuotaExceeded).toHaveBeenCalledWith(expect.anything(), {
+      accountId: 'acct-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+    })
+    expect(h.state.updatePayload).toEqual({ assigned_agent_id: 'agent-7' })
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('does not alert on other failures', async () => {
+    h.generateReply.mockRejectedValue(new AiError('boom', { code: 'provider_error' }))
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.notifyQuotaExceeded).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toBeNull()
   })
 })

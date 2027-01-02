@@ -61,13 +61,6 @@ export async function GET(req: NextRequest) {
     }
 
     const brain = effectiveBrain(ctx.accountId, config.mbowazap_brain);
-    if (config.mbowazap_brain === 'tchuekbot' && brain === 'wacrm') {
-      // Keep the stored row (read by the inbox banner) in step.
-      await ctx.supabase
-        .from('whatsapp_config')
-        .update({ mbowazap_brain: brain })
-        .eq('account_id', ctx.accountId);
-    }
 
     const rawState = config.mbowazap_state ?? 'disconnected';
     let normalizedStatus: NormalizedMbowazapStatus = 'disconnected';
@@ -92,6 +85,17 @@ export async function GET(req: NextRequest) {
             } catch (syncErr) {
               console.warn('[mbowazap/status] brain reconciliation warning:', syncErr);
             }
+          }
+          if (
+            config.mbowazap_brain !== brain &&
+            liveTelemetry?.davila === expectedDavila
+          ) {
+            // Keep the stored row (read by the inbox banner) in step, once the
+            // bot has switched: until then the cron tick still has to retry.
+            await ctx.supabase
+              .from('whatsapp_config')
+              .update({ mbowazap_brain: brain })
+              .eq('account_id', ctx.accountId);
           }
           if (liveTelemetry?.status === 'reconnecting') {
             normalizedStatus = 'connecting';

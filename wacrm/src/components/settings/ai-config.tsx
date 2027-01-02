@@ -64,6 +64,7 @@ export function AiConfig() {
   // The platform offers its own key; `ownKey` opts out of using it.
   const [managed, setManaged] = useState(false);
   const [ownKey, setOwnKey] = useState(false);
+  const [usage, setUsage] = useState<{ used: number | null; limit: number } | null>(null);
   const [provider, setProvider] = useState<AiProvider>('openai');
   const [model, setModel] = useState(AI_PROVIDER_DEFAULT_MODEL.openai);
   const [apiKey, setApiKey] = useState('');
@@ -98,6 +99,7 @@ export function AiConfig() {
       }
       setManaged(Boolean(data.managed));
       setOwnKey(false);
+      setUsage(data.managed_usage ?? null);
       if (data.configured) {
         setConfigured(true);
         setProvider(data.provider);
@@ -190,7 +192,7 @@ export function AiConfig() {
       toast.error(t('missingModel'));
       return;
     }
-    if (!configured && !keyEdited && !included) {
+    if (!included && !hasStoredKey && !apiKey.trim()) {
       toast.error(t('missingApiKey'));
       return;
     }
@@ -276,7 +278,14 @@ export function AiConfig() {
           <CardContent className="space-y-4">
             {included ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
-                <p className="text-sm text-foreground">{t('aiIncluded')}</p>
+                <div className="space-y-1">
+                  <p className="text-sm text-foreground">{t('aiIncluded')}</p>
+                  {usage && usage.used !== null && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('aiUsage', { used: usage.used, limit: usage.limit })}
+                    </p>
+                  )}
+                </div>
                 <Button variant="outline" onClick={() => setOwnKey(true)} disabled={disabled}>
                   {t('useOwnKey')}
                 </Button>

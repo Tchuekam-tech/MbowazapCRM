@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import { loadEnvGeminiConfig } from '@/lib/ai/config'
-import { managedMonthlyLimit } from '@/lib/ai/managed'
+import { platformConfigFor } from '@/lib/ai/config'
 import { validateAiCredentials } from '@/lib/ai/validate'
 import { AiError, type AiProvider } from '@/lib/ai/types'
 
@@ -52,14 +51,11 @@ export async function POST(request: Request) {
         .select('api_key')
         .eq('account_id', accountId)
         .maybeSingle()
-      if (!existing?.api_key && managedMonthlyLimit() !== null) {
-        // The platform's key: nothing of theirs to test.
-        return NextResponse.json({ ok: true })
-      }
       if (!existing?.api_key) {
         const envConfig =
-          provider === 'gemini' ? loadEnvGeminiConfig() : null
-        if (envConfig?.apiKey) {
+          provider === 'gemini' ? platformConfigFor(accountId) : null
+        // An allowance account has no key of its own here to test.
+        if (envConfig && !envConfig.managed) {
           apiKeyPlain = envConfig.apiKey
         } else {
           return NextResponse.json(

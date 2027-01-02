@@ -10,6 +10,7 @@
 //   6. Knowledge Hub Readiness (Company Bio DNA, websites, docs, chunks)
 // ============================================================
 
+import { platformConfigFor } from '@/lib/ai/config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadDigitalPresenceReport } from '@/lib/marketing/presence-analytics';
 import { loadCompanyProfile } from './knowledge-ingestor';
@@ -592,7 +593,7 @@ export async function analyzeAccountEcosystem(
       uploadedDocs,
       totalChunks: kbChunksCountRes.count ?? 0,
     },
-    aiConfigured: Boolean(aiCfgRes.data?.is_active || process.env.GEMINI_API_KEY),
+    aiConfigured: Boolean(aiCfgRes.data?.is_active || platformConfigFor(accountId)),
     whatsappConnected,
     mbowazapBrain,
   };
