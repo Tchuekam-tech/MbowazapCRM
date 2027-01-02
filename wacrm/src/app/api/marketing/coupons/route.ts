@@ -100,6 +100,17 @@ export async function POST(request: NextRequest) {
         discount_applied: discountApplied,
       });
       if (redErr) {
+        // Nothing was redeemed, so give the use and the revenue back, unless
+        // another redemption has counted on top of this one since.
+        await ctx.supabase
+          .from('promo_coupons')
+          .update({
+            uses_count: coupon.uses_count ?? 0,
+            attributed_revenue: coupon.attributed_revenue ?? 0,
+          })
+          .eq('id', coupon.id)
+          .eq('account_id', ctx.accountId)
+          .eq('uses_count', updated.uses_count);
         return NextResponse.json({ error: redErr.message }, { status: 500 });
       }
 

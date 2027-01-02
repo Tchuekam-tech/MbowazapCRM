@@ -17,7 +17,7 @@ import { dispatchConversationAssigned } from '@/lib/automations/engine'
 import {
   checkAutomationAllowed,
   isAutomationBlockedError,
-  registerInFlightAi,
+  replaceInFlightAi,
   unregisterInFlightAi,
   type InFlightAiHandle,
 } from './reply-control'
@@ -76,6 +76,7 @@ export async function dispatchInboundToAiReply(
     configOwnerUserId,
     inboundMessageId,
   } = args
+  const receivedAt = performance.now()
 
   try {
     const db = supabaseAdmin()
@@ -161,9 +162,11 @@ export async function dispatchInboundToAiReply(
       conversationId,
       abortController,
       capturedVersion: baselineVersion,
-      startedAt: Date.now(),
+      startedAt: receivedAt,
     }
-    registerInFlightAi(inFlight)
+    // People often write one thought as several messages. The run for the
+    // last one has all of them in its context, so it answers alone.
+    if (!(await replaceInFlightAi(inFlight))) return
 
     // Resolve recipient phone / lid via transport.resolveTarget so formatted phones
     // and LID targets (lid:...) match the exact format Baileys expects.
@@ -294,6 +297,18 @@ export async function dispatchInboundToAiReply(
       return
     } finally {
       unregisterInFlightAi(conversationId, inFlight)
+    }
+
+    // A newer message or an opt-out cancels the run without changing the
+    // version Gate 4 compares.
+    if (abortController.signal.aborted) {
+      logReplyControl('ai_generation_discarded', {
+        conversationId,
+        accountId,
+        version: baselineVersion,
+        reason: 'aborted_during_generation',
+      })
+      return
     }
 
     // Gate 4: Check if conversation was taken over or version changed while AI was generating

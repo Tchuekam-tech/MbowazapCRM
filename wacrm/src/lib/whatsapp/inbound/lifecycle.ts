@@ -6,6 +6,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
+import { abortInFlightAi } from '@/lib/ai/reply-control';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { isOptOutRequest } from '@/lib/contacts/opt-out';
 import { markContactOptedOut } from '@/lib/contacts/tag-by-name';
@@ -77,6 +78,7 @@ export async function dispatchInboundLifecycle(
       console.error('[inbound] recording an opt-out failed:', contactId, err);
     }
     // Otherwise the flow would answer STOP with its question again.
+    await abortInFlightAi(conversationId, 'customer_opted_out');
     await endActiveFlowRun(accountId, contactId, 'customer_opted_out').catch((err) =>
       console.error('[inbound] ending the flow on opt-out failed:', err)
     );
