@@ -17,7 +17,7 @@ MboWazapCRM consists of two separate runtime services:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anon/publishable key
 - `SUPABASE_SERVICE_ROLE_KEY` — **Required** (set directly in Railway Variables; needed for `/api/mbowazap/events`, webhooks, and RLS-bypassing automation writes)
 - `ENCRYPTION_KEY` — 64-char hex key (`openssl rand -hex 32`)
-- `NEXT_PUBLIC_SITE_URL` — Public HTTPS URL (`https://mbowazapcrm-production.up.railway.app`)
+- `NEXT_PUBLIC_SITE_URL` — Public HTTPS URL (`https://<your-crm-domain>`)
 - `NEXT_PUBLIC_APP_LOCALE` — Default locale (`en`, `es`, `ko`, or `pt`)
 - `MBOWAZAP_SECRET` — Shared HMAC secret (must match `mbowazap-bot`)
 - `MBOWAZAP_BOT_URL` — Private Railway internal URL for the bot (`http://mbowazap-bot.railway.internal:8080`)
@@ -28,7 +28,7 @@ MboWazapCRM consists of two separate runtime services:
 - `NODE_ENV=production`
 - `OWNER_NUMBER` — WhatsApp owner number digits
 - `MBOWAZAP_SECRET` — Shared HMAC secret (must match `MbowazapCRM`)
-- `WACRM_URL` — Public or private URL of `MbowazapCRM` (e.g., `http://MbowazapCRM.railway.internal:3000` or `https://mbowazapcrm-production.up.railway.app`)
+- `WACRM_URL` — Public or private URL of `MbowazapCRM` (e.g., `http://MbowazapCRM.railway.internal:3000` or `https://<your-crm-domain>`)
 
 ## 2. Database Migrations
 
@@ -51,8 +51,8 @@ Apply the latest migrations in Supabase SQL Editor:
 
 ## 4. Post-Deploy Verification
 
-- CRM health: `curl https://mbowazapcrm-production.up.railway.app/api/health` -> `200 {"ok":true,"service":"wacrm",...}`
-- CRM login UI: open `https://mbowazapcrm-production.up.railway.app/` -> redirects to `/login` with `Cache-Control: private, no-store`
+- CRM health: `curl https://<your-crm-domain>/api/health` -> `200 {"ok":true,"service":"wacrm",...}`
+- CRM login UI: open `https://<your-crm-domain>/` -> redirects to `/login` with `Cache-Control: private, no-store`
 - Bot internal bridge reachability: check `Settings -> MboWazap (Bot)` in the signed-in CRM dashboard.
 
 ## 4. Client Delivery & Go-Live Checklist
