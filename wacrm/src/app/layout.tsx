@@ -29,7 +29,17 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+/** Base for canonical and social image URLs (same source as sitemap.ts). */
+function metadataBase(): URL | undefined {
+  try {
+    return new URL((process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").trim());
+  } catch {
+    return undefined;
+  }
+}
+
 export const metadata: Metadata = {
+  metadataBase: metadataBase(),
   title: {
     default: "MboWazap CRM",
     template: "%s — MboWazap",
@@ -103,7 +113,10 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getLocale();
-  const messages = await getMessages();
+  // The marketing copy is only rendered on the server, so keep it out of the
+  // payload every app page sends to the browser.
+  const clientMessages = { ...(await getMessages()) };
+  delete clientMessages.Landing;
 
   return (
     <html
@@ -122,7 +135,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-full bg-background text-foreground font-sans selection:bg-primary-soft-2 selection:text-foreground">
-        <NextIntlClientProvider messages={messages} locale={locale}>
+        <NextIntlClientProvider messages={clientMessages} locale={locale}>
           <ThemeProvider>
             {children}
             <ThemedToaster />
