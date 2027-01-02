@@ -1026,7 +1026,8 @@
         "email": "Correo",
         "company": "Empresa",
         "customFields": "Campos personalizados",
-        "unknown": "{id} (campo desconocido)"
+        "unknown": "{id} (campo desconocido)",
+        "phone": "Teléfono"
       },
       "agents": {
         "select": "Selecciona un agente…",
@@ -1106,7 +1107,9 @@
         "matchWordHint": "Coincide con la palabra clave solo como palabra independiente, así \"k\" ya no se activa con \"thanks\". Ideal para palabras clave cortas en idiomas con espacios; usa Contiene para idiomas que se escriben sin espacios.",
         "matchExact": "Exacta",
         "closeConversationHint": "Cambia el estado de la conversación a \"cerrada\". No requiere configuración."
-      }
+      },
+      "timeZoneHint": "Las horas son las de la zona horaria {zone}.",
+      "scheduleNoContact": "Una programación no tiene un cliente asociado: úsala con pasos de webhook, negocio, espera y hora del día."
     }
   },
   "Flows": {

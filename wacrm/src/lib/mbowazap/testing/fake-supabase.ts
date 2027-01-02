@@ -172,6 +172,7 @@ class FakeQuery implements PromiseLike<Result> {
   private filters: ((row: Row) => boolean)[] = [];
   private orderBy: { col: string; ascending: boolean } | null = null;
   private limitN: number | null = null;
+  private rangeFrom = 0;
   private returning = false;
   private countMode = false;
   private headOnly = false;
@@ -232,6 +233,27 @@ class FakeQuery implements PromiseLike<Result> {
   gt(col: string, value: string | number): this {
     return this.where(col, (v) => v !== null && v !== undefined && (v as string | number) > value);
   }
+  gte(col: string, value: string | number): this {
+    return this.where(col, (v) => v !== null && v !== undefined && (v as string | number) >= value);
+  }
+  lte(col: string, value: string | number): this {
+    return this.where(col, (v) => v !== null && v !== undefined && (v as string | number) <= value);
+  }
+  /** `a.is.null,b.lt.x,c.eq.y` — no nesting. */
+  or(expression: string): this {
+    const tests = expression.split(',').map((part) => {
+      const [, col, op, value] = part.match(/^(\w+)\.(is|eq|lt|gt)\.(.*)$/) ?? [];
+      if (!col) throw new Error(`FakeDb.or cannot read "${part}"`);
+      return (row: Row) => {
+        const v = row[col] as string | null | undefined;
+        if (op === 'is') return value === 'null' && (v === null || v === undefined);
+        if (v === null || v === undefined) return false;
+        return op === 'eq' ? String(v) === value : op === 'lt' ? v < value : v > value;
+      };
+    });
+    this.filters.push((row) => tests.some((test) => test(row)));
+    return this;
+  }
   like(col: string, pattern: string): this {
     const re = likeToRegExp(pattern);
     return this.where(col, (v) => typeof v === 'string' && re.test(v));
@@ -243,6 +265,10 @@ class FakeQuery implements PromiseLike<Result> {
   limit(n: number): this {
     this.limitN = n;
     return this;
+  }
+  range(from: number, to: number): this {
+    this.rangeFrom = from;
+    return this.limit(to - from + 1);
   }
   single(): Promise<Result> {
     this.singleMode = 'single';
@@ -273,7 +299,7 @@ class FakeQuery implements PromiseLike<Result> {
         return (x < y ? -1 : x > y ? 1 : 0) * (ascending ? 1 : -1);
       });
     }
-    if (this.limitN !== null) out = out.slice(0, this.limitN);
+    if (this.limitN !== null) out = out.slice(this.rangeFrom, this.rangeFrom + this.limitN);
     const count = this.countMode ? out.length : null;
     if (this.headOnly) return { data: null, error: null, count };
     if (this.singleMode) {

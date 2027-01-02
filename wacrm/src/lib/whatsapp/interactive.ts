@@ -72,6 +72,18 @@ export type InteractiveMessagePayload =
   | InteractiveButtonsPayload
   | InteractiveListPayload
 
+/**
+ * The tappable options in display order. A menu rendered as text numbers
+ * them 1..n in this order, and a typed number is read back the same way.
+ */
+export function interactiveOptions(
+  payload: InteractiveMessagePayload,
+): { id: string; title: string }[] {
+  return payload.kind === 'buttons'
+    ? payload.buttons
+    : payload.sections.flatMap((section) => section.rows)
+}
+
 export type InteractiveValidation =
   | { ok: true }
   | { ok: false; error: string }

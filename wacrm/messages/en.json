@@ -1026,7 +1026,8 @@
         "email": "Email",
         "company": "Company",
         "customFields": "Custom fields",
-        "unknown": "{id} (unknown field)"
+        "unknown": "{id} (unknown field)",
+        "phone": "Phone"
       },
       "agents": {
         "select": "Select an agent…",
@@ -1106,7 +1107,9 @@
         "matchWordHint": "Matches the keyword only as a standalone word, so \"k\" no longer fires on \"thanks\". Best for short keywords in space-separated languages; use Contains for languages written without spaces.",
         "matchExact": "Exact",
         "closeConversationHint": "Sets the conversation status to \"closed\". No configuration needed."
-      }
+      },
+      "timeZoneHint": "Times are in the {zone} time zone.",
+      "scheduleNoContact": "A schedule has no customer behind it: use it with webhook, deal, wait and time-of-day steps."
     }
   },
   "Flows": {

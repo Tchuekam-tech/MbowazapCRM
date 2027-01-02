@@ -196,6 +196,34 @@ describe("validateStepsForActivation", () => {
     ]);
   });
 
+  it("only allows steps that need no contact on a schedule", () => {
+    const hook = { step_type: "send_webhook", step_config: { url: "https://x.test" } };
+    const window = { subject: "time_of_day", operand: "09:00-10:00" };
+    expect(
+      validateStepsForActivation(
+        [{ step_type: "condition", step_config: window, branches: { yes: [hook], no: [] } }],
+        "time_based",
+      ),
+    ).toEqual([]);
+    const message = { step_type: "send_message", step_config: { text: "hi" } };
+    expect(validateStepsForActivation([message], "keyword_match")).toEqual([]);
+    expect(
+      validateStepsForActivation(
+        [message, { step_type: "condition", step_config: window, branches: { yes: [message], no: [] } }],
+        "time_based",
+      ).map((i) => i.path),
+    ).toEqual(["steps[0]", "steps[1].yes.steps[0]"]);
+  });
+
+  it("takes a message condition's text from its value field", () => {
+    const check = (config: Record<string, unknown>) =>
+      validateStepsForActivation([
+        { step_type: "condition", step_config: { subject: "message_content", ...config } },
+      ]).map((i) => i.path);
+    expect(check({ value: "price" })).toEqual([]);
+    expect(check({ value: "", operand: "" })).toEqual(["steps[0].value"]);
+  });
+
   it("flags condition subject/operand independently", () => {
     const issues = validateStepsForActivation([
       { step_type: "condition", step_config: {} },
@@ -265,6 +293,9 @@ describe("validateTriggerForActivation", () => {
     expect(validateTriggerForActivation("time_based", {})).toEqual([
       { path: "trigger.schedule", message: "schedule is required" },
     ]);
+    expect(
+      validateTriggerForActivation("time_based", { schedule: "every day" }),
+    ).toHaveLength(1);
     expect(
       validateTriggerForActivation("time_based", { schedule: "0 9 * * *" }),
     ).toEqual([]);

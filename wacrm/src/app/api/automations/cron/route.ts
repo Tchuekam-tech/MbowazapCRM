@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { hasServiceRoleKey, supabaseAdmin } from '@/lib/automations/admin-client'
-import { resumePendingExecution } from '@/lib/automations/engine'
+import { resumePendingExecution, runDueScheduledAutomations } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
 
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,8 @@ export const maxDuration = 60
 const STALE_LOCK_MS = 10 * 60 * 1000 // 10 min
 
 /**
- * Drain due `automation_pending_executions` rows. Meant to be hit
+ * Drain due `automation_pending_executions` rows, then start the
+ * `time_based` automations whose time has come. Meant to be hit
  * on a schedule (Vercel Cron / external pinger) — requires a shared
  * secret via the `x-cron-secret` header to match
  * `AUTOMATION_CRON_SECRET`.
@@ -56,10 +57,9 @@ export async function GET(request: Request) {
     console.error('[automations-cron] scan failed:', error.message)
     return NextResponse.json({ error: 'Failed to scan pending executions' }, { status: 500 })
   }
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0 })
 
   let processed = 0
-  for (const row of due) {
+  for (const row of due ?? []) {
     const { data: claim } = await admin
       .from('automation_pending_executions')
       .update({ status: 'running', locked_at: new Date().toISOString() })
@@ -84,5 +84,12 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed })
+  let scheduled = 0
+  try {
+    scheduled = await runDueScheduledAutomations()
+  } catch (err) {
+    console.error('[automations-cron]', err instanceof Error ? err.message : err)
+  }
+
+  return NextResponse.json({ processed, scheduled })
 }

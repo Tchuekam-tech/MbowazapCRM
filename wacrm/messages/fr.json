@@ -1026,7 +1026,8 @@
         "email": "E-mail",
         "company": "Entreprise",
         "customFields": "Champs personnalisés",
-        "unknown": "{id} (champ inconnu)"
+        "unknown": "{id} (champ inconnu)",
+        "phone": "Téléphone"
       },
       "agents": {
         "select": "Sélectionnez un agent…",
@@ -1106,7 +1107,9 @@
         "matchWordHint": "Détecte le mot-clé uniquement comme mot isolé, afin que « non » ne se déclenche plus sur « annonce ». Idéal pour les mots-clés courts dans les langues séparées par des espaces ; utilisez « Contient » pour les langues écrites sans espaces.",
         "matchExact": "Exacte",
         "closeConversationHint": "Définit le statut de la conversation sur « fermée ». Aucune configuration requise."
-      }
+      },
+      "timeZoneHint": "Les heures sont celles du fuseau {zone}.",
+      "scheduleNoContact": "Une planification ne concerne aucun client : utilisez-la avec les étapes webhook, affaire, attente et heure de la journée."
     }
   },
   "Flows": {

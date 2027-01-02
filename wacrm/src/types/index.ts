@@ -561,8 +561,9 @@ export interface TagTriggerConfig {
 }
 
 export interface TimeBasedTriggerConfig {
-  /** Cron expression or simple HH:mm string; engine can accept either. */
+  /** Five-field cron expression or a daily "HH:mm". */
   schedule: string;
+  /** IANA zone the schedule is read in; UTC when absent. */
   timezone?: string;
 }
 
@@ -643,6 +644,8 @@ export interface ConditionStepConfig {
   operand?: string;
   /** For contact_field equals / message_content contains — comparison value */
   value?: string;
+  /** For time_of_day: the IANA zone of the window; the server's clock when absent. */
+  timezone?: string;
 }
 
 export interface SendWebhookStepConfig {

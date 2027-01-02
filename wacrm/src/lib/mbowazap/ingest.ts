@@ -18,6 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { mergeContacts } from '@/lib/contacts/merge';
+import { markContactOptedOut, tagContactByName } from '@/lib/contacts/tag-by-name';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
 import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
@@ -47,7 +48,6 @@ import {
   applyDealClosed,
   MBOWAZAP_TAGS,
   setConversationAiPaused,
-  tagContact,
 } from './crm';
 import type {
   BridgeEvent,
@@ -731,12 +731,12 @@ async function applyEvent(
     case 'tally.submitted': {
       const resolved = await resolveContact(db, account, event.chat, true);
       if (!resolved) return;
-      return tagContact(db, account, resolved.contact.id, MBOWAZAP_TAGS.tallySubmitted);
+      return tagContactByName(db, account, resolved.contact.id, MBOWAZAP_TAGS.tallySubmitted);
     }
     case 'contact.opted_out': {
       const resolved = await resolveContact(db, account, event.chat, true);
       if (!resolved) return;
-      await tagContact(db, account, resolved.contact.id, MBOWAZAP_TAGS.optedOut);
+      await markContactOptedOut(db, account, resolved.contact.id);
       const conversation = await findConversation(
         db,
         account.accountId,

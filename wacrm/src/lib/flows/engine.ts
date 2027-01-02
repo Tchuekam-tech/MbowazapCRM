@@ -48,6 +48,7 @@ import {
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
+import { dispatchConversationAssigned } from "@/lib/automations/engine";
 import {
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
@@ -509,7 +510,14 @@ async function executeHandoff(
     updated_at: new Date().toISOString(),
   };
   if (verifiedAssignee) convUpdate.assigned_agent_id = verifiedAssignee;
+  let previousAssignee: string | null = null;
   if (run.conversation_id) {
+    const { data: before } = await db
+      .from("conversations")
+      .select("assigned_agent_id")
+      .eq("id", run.conversation_id)
+      .maybeSingle();
+    previousAssignee = (before?.assigned_agent_id as string | null) ?? null;
     await db
       .from("conversations")
       .update(convUpdate)
@@ -527,6 +535,14 @@ async function executeHandoff(
     assigned_to: verifiedAssignee,
   });
   await endRun(db, run.id, "handed_off", "handoff_node");
+  if (run.conversation_id && verifiedAssignee && verifiedAssignee !== previousAssignee) {
+    await dispatchConversationAssigned({
+      accountId: run.account_id,
+      contactId: run.contact_id,
+      conversationId: run.conversation_id,
+      agentId: verifiedAssignee,
+    });
+  }
 }
 
 /**
@@ -1088,6 +1104,17 @@ export async function dispatchInboundToFlows(
   }
 }
 
+/** Stop whatever flow this contact is in, without sending anything more. */
+export async function endActiveFlowRun(
+  accountId: string,
+  contactId: string,
+  reason: string,
+): Promise<void> {
+  const db = supabaseAdmin();
+  const run = await loadActiveRunForContact(db, accountId, contactId);
+  if (run) await endRun(db, run.id, "completed", reason);
+}
+
 async function handleReplyForActiveRun(
   db: AdminClient,
   run: FlowRunRow,
@@ -1101,10 +1128,11 @@ async function handleReplyForActiveRun(
   // table. Length is enough for "did they actually reply?" debugging;
   // for the captured value itself, the `node_entered` event already
   // records `captured_key` + `captured_length` after the var is stored.
+  const replyId = message.reply_id ?? null;
   await logEvent(db, run.id, "reply_received", run.current_node_key, {
     meta_message_id: message.meta_message_id,
     reply_kind: message.kind,
-    reply_id: message.kind === "interactive_reply" ? message.reply_id : null,
+    reply_id: replyId,
     text_length: message.kind === "text" ? message.text.length : null,
   });
 
@@ -1126,17 +1154,18 @@ async function handleReplyForActiveRun(
   }
 
   // Two ways a reply can advance:
-  //   1. Interactive button/list tap on a send_buttons/send_list node.
+  //   1. Interactive button/list pick on a send_buttons/send_list node,
+  //      tapped or typed.
   //   2. Text reply on a collect_input node — capture into vars.
   //
   // Everything else falls through to the fallback policy below.
   let matched: string | null = null;
   if (
-    message.kind === "interactive_reply" &&
+    replyId &&
     (currentNode.node_type === "send_buttons" ||
       currentNode.node_type === "send_list")
   ) {
-    matched = matchReplyId(currentNode, message.reply_id);
+    matched = matchReplyId(currentNode, replyId);
   } else if (
     message.kind === "text" &&
     currentNode.node_type === "collect_input"

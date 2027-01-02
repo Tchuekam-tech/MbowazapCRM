@@ -13,6 +13,7 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import { dispatchConversationAssigned } from '@/lib/automations/engine'
 import {
   checkAutomationAllowed,
   isAutomationBlockedError,
@@ -274,11 +275,20 @@ export async function dispatchInboundToAiReply(
         // stays on for the thread, so it resumes with next month's allowance.
         await notifyQuotaExceeded(db, { accountId, conversationId, contactId })
         if (config.handoffAgentId) {
-          await db
+          const { data: assigned } = await db
             .from('conversations')
             .update({ assigned_agent_id: config.handoffAgentId })
             .eq('id', conversationId)
             .is('assigned_agent_id', null)
+            .select('id')
+          if (assigned?.length) {
+            await dispatchConversationAssigned({
+              accountId,
+              contactId,
+              conversationId,
+              agentId: config.handoffAgentId,
+            })
+          }
         }
       }
       return
@@ -333,7 +343,20 @@ export async function dispatchInboundToAiReply(
       if (config.handoffAgentId && !conv.assigned_agent_id) {
         update.assigned_agent_id = config.handoffAgentId
       }
-      await db.from('conversations').update(update).eq('id', conversationId)
+      const { error: handoffErr } = await db
+        .from('conversations')
+        .update(update)
+        .eq('id', conversationId)
+      if (handoffErr) {
+        console.error('[ai auto-reply] handoff update failed:', handoffErr.message)
+      } else if (update.assigned_agent_id) {
+        await dispatchConversationAssigned({
+          accountId,
+          contactId,
+          conversationId,
+          agentId: update.assigned_agent_id as string,
+        })
+      }
       return
     }
 

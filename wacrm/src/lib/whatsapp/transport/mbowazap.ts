@@ -96,7 +96,11 @@ export function audioMimeType(link: string): string | undefined {
   return AUDIO_TYPES[ext];
 }
 
-/** Buttons / lists as a numbered text menu — personal accounts can't send native ones. */
+/**
+ * Buttons / lists as a numbered text menu — personal accounts can't send
+ * native ones. Numbered in `interactiveOptions` order: that is how a typed
+ * "2" finds its way back to the option.
+ */
 export function formatInteractiveAsText(
   payload: InteractiveMessagePayload
 ): string {

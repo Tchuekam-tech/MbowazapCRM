@@ -317,6 +317,12 @@ export type ParsedInbound =
       kind: "text";
       /** The user's typed message body. */
       text: string;
+      /**
+       * The menu option the text picks ("2", or its label), when it
+       * answers the last menu sent. Still text for everything else:
+       * keyword triggers and collect_input see what was typed.
+       */
+      reply_id?: string | null;
       /** Meta's `messages[0].id` — used for idempotency. */
       meta_message_id: string;
     }
